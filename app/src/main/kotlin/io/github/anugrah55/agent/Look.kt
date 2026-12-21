@@ -141,7 +141,7 @@ fun Card(modifier: Modifier = Modifier, content: @Composable androidx.compose.fo
 enum class Weight { Main, Quiet, Danger }
 
 @Composable
-fun Action(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, weight: Weight = Weight.Main, enabled: Boolean = true) {
+fun Action(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, weight: Weight = Weight.Main, enabled: Boolean = true, tight: Boolean = false) {
     val c = MaterialTheme.colorScheme
     val (back, front) = when (weight) {
         Weight.Main -> c.primary to c.onPrimary
@@ -154,10 +154,10 @@ fun Action(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, wei
             .background(if (enabled) back else c.surfaceVariant)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .heightIn(min = 48.dp)
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .padding(horizontal = if (tight) 4.dp else 18.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = Type.Label, color = if (enabled) front else c.onSurfaceVariant)
+        Text(text, maxLines = if (tight) 1 else Int.MAX_VALUE, style = if (tight) Type.Small.copy(fontWeight = FontWeight.Medium) else Type.Label, color = if (enabled) front else c.onSurfaceVariant)
     }
 }
 

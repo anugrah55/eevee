@@ -45,8 +45,12 @@ class MainActivity : ComponentActivity() {
 private fun Root() {
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
-    LifecycleResumeEffect(Unit) { refresh++; onPauseOrDispose { } }
     val service by AgentService.live.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(service) {
+        refresh++
+        service?.session?.inOwnApp?.value = true
+        onPauseOrDispose { service?.session?.inOwnApp?.value = false }
+    }
     val setup = remember(refresh, service) { SetupState.read(context, hasKey = Catalog.merge(context.store.secret("providers")).any { it.usable }) }
     var page by rememberSaveable { mutableStateOf(if (setup.ready) Page.Home else Page.Setup) }
     val back = { page = if (page == Page.Providers && !setup.ready) Page.Setup else Page.Home }
@@ -62,6 +66,7 @@ private fun Root() {
                 Page.Home -> HomePage(setup) { page = it }
                 Page.Setup -> {
                     Body("Eevee does tasks on your phone when you ask. The first two steps are needed. The rest can wait.")
+                    WhatLeaves()
                     SetupSteps(setup, onKeys = { page = Page.Providers }, onChanged = { refresh++ })
                     if (setup.ready) Action("Start using Eevee", { page = Page.Home }, Modifier.fillMaxWidth())
                 }

@@ -259,7 +259,7 @@ fun SettingsPage(go: (Page) -> Unit) {
         Toggle("Step by step", "Show each action and wait for your OK before doing it", p.stepByStep) { on -> store.update { it.copy(stepByStep = on) } }
         Text("Speed of actions", style = Type.Label, color = MaterialTheme.colorScheme.onSurface)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pace.entries.reversed().forEach { pace -> Action(pace.name, { store.update { it.copy(pace = pace) } }, Modifier.weight(1f), weight = if (p.pace == pace) Weight.Main else Weight.Quiet) }
+            Pace.entries.reversed().forEach { pace -> Action(pace.name, { store.update { it.copy(pace = pace) } }, Modifier.weight(1f), weight = if (p.pace == pace) Weight.Main else Weight.Quiet, tight = true) }
         }
         Toggle("Pause when I touch the screen", "Eevee waits until you tell it to carry on", p.pauseOnTouch) { on -> store.update { it.copy(pauseOnTouch = on) } }
         Toggle("Always send a picture", "Slower. Otherwise a picture is sent only when the text of the screen is not enough", p.alwaysScreenshot) { on -> store.update { it.copy(alwaysScreenshot = on) } }

@@ -212,7 +212,7 @@ class Overlay(private val service: AgentService) : LifecycleOwner, SavedStateReg
             // The state can move on while the old card is still fading out.
             val now = ui.takeIf { it::class == kind } ?: return@AnimatedContent
             when (now) {
-                Ui.Idle -> Pill()
+                Ui.Idle -> { val inOwnApp by service.session.inOwnApp.collectAsState(); if (!inOwnApp) Pill() }
                 Ui.Typing -> Sheet { Entry("What should I do?", "Start", service.session::submit) }
                 is Ui.Listening -> Sheet {
                     Head(Mood.Listening, now.heard.ifBlank { "Listening" }, now.level)

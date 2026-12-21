@@ -266,6 +266,11 @@ class AgentTest {
         assertTrue(result.gated)
     }
 
+    @Test fun `answers are never replayed`() {
+        for (t in listOf("Which Wi-Fi network am I connected to?", "Open Clock and start the stopwatch, then tell me the time shown", "Open Wikipedia and find out when Turing was born", "Check if there is an update")) assertTrue(t, LocalPlanner.wantsAnswer(t))
+        for (t in listOf("Open Calculator and work out 23 times 7", "Turn on dark mode", "Search for a chess game on the Play Store")) assertFalse(t, LocalPlanner.wantsAnswer(t))
+    }
+
     @Test fun `tasks tied to a day are not learned`() {
         for (t in listOf("Set an alarm for 6:30 am tomorrow", "add dentist on Friday at 5", "remind me in 2 hours", "book it for next week")) assertTrue(t, LocalPlanner.leansOnTime(t))
         for (t in listOf("Open Calculator and work out 23 times 7", "Search for a chess game on the Play Store", "Turn on dark mode")) assertFalse(t, LocalPlanner.leansOnTime(t))

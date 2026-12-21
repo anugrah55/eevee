@@ -129,7 +129,7 @@ class Agent(
         var result = (if (mode == Mode.Act) remembered(task) ?: planned(task) else null) ?: think(task, mode)
         while (inbox.isNotEmpty()) result = think(task, mode)
         timing.finish()
-        if (result.ok && mode == Mode.Act && result.source == "model" && steered.not() && !LocalPlanner.leansOnContext(task) && !LocalPlanner.leansOnTime(task)) memory?.save(task, done)
+        if (result.ok && mode == Mode.Act && result.source == "model" && steered.not() && !LocalPlanner.leansOnContext(task) && !LocalPlanner.leansOnTime(task) && !LocalPlanner.wantsAnswer(task)) memory?.save(task, done)
         return result
     }
 
@@ -158,6 +158,7 @@ class Agent(
 
     /** Repeats a task that worked before. Any mismatch hands over to the model. */
     private suspend fun remembered(task: String): RunResult? {
+        if (LocalPlanner.wantsAnswer(task)) return null
         val recipe = memory?.recall(task) ?: return null
         log("replaying ${recipe.moves.size} remembered steps")
         for (move in recipe.moves) {

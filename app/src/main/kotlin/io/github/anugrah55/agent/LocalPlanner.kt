@@ -64,6 +64,9 @@ object LocalPlanner {
     }
 
 
+    /** True when the point is what the owner is told. The answer can change, so it is worked out afresh each time. */
+    fun wantsAnswer(task: String) = asks(task) || Regex("""\b(tell me|let me know|read (me|out|it)|report|find out|what|which|when|who|how (much|many|long|far)|check (if|whether|how))\b""", RegexOption.IGNORE_CASE).containsMatchIn(task)
+
     /** True when the same words mean something else on another day, so the steps must not be replayed. */
     fun leansOnTime(task: String) = Regex("""\b(today|tonight|tomorrow|yesterday|(mon|tues|wednes|thurs|fri|satur|sun)days?|(next|this|last|coming) (week|weekend|month|year|morning|evening|night)|in (a|an|\d+|half an) (minutes?|hours?|days?|weeks?))\b""", RegexOption.IGNORE_CASE).containsMatchIn(task)
 
