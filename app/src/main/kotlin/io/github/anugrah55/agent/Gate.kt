@@ -76,6 +76,16 @@ object Gate {
         return null
     }
 
+    /** Fields only the owner may fill. Returns what to say when handing over, or null. */
+    fun handOver(act: Act, screen: Screen): String? {
+        if (act !is Act.TypeText) return null
+        val field = screen.find(act.id) ?: return null
+        val secret = field.password || secretField.containsMatchIn("${field.label} ${field.viewId.replace('_', ' ')}")
+        return if (secret) "“${shown(field)}” is private, so please fill it in yourself. Reply “done” when you have." else null
+    }
+
+    private val secretField = Regex("""\b(password|passcode|pass ?code|pin|otp|one[- ]time|verification code|security code|cvv|cvc|card number|expiry)\b""", RegexOption.IGNORE_CASE)
+
     private fun submit(field: Element?, pkg: String, screen: Screen): Gated? {
         val about = field?.let { "${it.label} ${it.viewId}" }.orEmpty()
         if (searchy.containsMatchIn(about) && !isSensitiveApp(pkg)) return null
