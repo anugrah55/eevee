@@ -110,8 +110,10 @@ class AgentService : AccessibilityService() {
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) return false
+        DebugHooks.log("volume key action=${event.action} scan=${event.scanCode} device=${event.deviceId} flags=${event.flags} running=${session.running} swallow=$swallowUp")
         if (event.action == KeyEvent.ACTION_DOWN && (session.running || voice.active)) {
             swallowUp = true
+            keepVolume()
             stopEverything("volume down")
             if (!session.running) session.dismissSoon()
             return true
@@ -121,6 +123,18 @@ class AgentService : AccessibilityService() {
     }
 
     private var swallowUp = false
+
+    /** Samsung phones send a second press of their own that no app can hold back, so undo what it did. */
+    private fun keepVolume() {
+        val audio = getSystemService(android.media.AudioManager::class.java)
+        val before = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+        scope.launch {
+            repeat(4) {
+                delay(200)
+                if (audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) < before) audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, before, 0)
+            }
+        }
+    }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val pkg = event.packageName?.toString() ?: return

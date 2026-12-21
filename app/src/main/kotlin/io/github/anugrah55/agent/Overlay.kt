@@ -119,7 +119,9 @@ class Overlay(private val service: AgentService) : LifecycleOwner, SavedStateReg
         card = view { Content() }
         // A touch anywhere outside the card means the owner is using the phone.
         card.setOnTouchListener { _, e ->
-            if (e.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE && SystemClock.uptimeMillis() > ownTouchUntil) service.session.pause()
+            // Taps made through accessibility also arrive here, but with no kind of tool.
+            val byHand = e.getToolType(0) == android.view.MotionEvent.TOOL_TYPE_FINGER || e.getToolType(0) == android.view.MotionEvent.TOOL_TYPE_STYLUS
+            if (e.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE && byHand && SystemClock.uptimeMillis() > ownTouchUntil) service.session.pause()
             false
         }
         cardAt = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, BASE, PixelFormat.TRANSLUCENT)

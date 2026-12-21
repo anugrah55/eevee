@@ -35,8 +35,14 @@ object Settle {
             val now = SystemClock.uptimeMillis()
             if (now - start >= pace.limit) break
             if (service.eventCount == eventsBefore) { if (now - start >= pace.first) break else continue }
-            if (now - service.lastEventAt >= pace.quiet) break
             if (now - sampledAt < SAMPLE_MS) continue
+            if (now - service.lastEventAt >= pace.quiet) {
+                // Silence on the old screen can also mean that the new one has not started to open.
+                val quiet = service.look()
+                if (quiet.screen.fingerprint != before && quiet.screen.elements.size > 1 || now - start >= pace.first) return quiet
+                sampledAt = now
+                continue
+            }
             sampledAt = now
             val seen = service.look()
             val same = last?.screen?.fingerprint == seen.screen.fingerprint
