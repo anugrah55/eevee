@@ -35,6 +35,8 @@ class Shortcuts(private val service: AgentService) {
             .map { App(it.label.toString(), it.applicationInfo.packageName) }.distinctBy { it.pkg }
     }
 
+    fun appNames(): List<String> = installedApps().map { it.name }
+
     /** True only for the exact name of an installed app. */
     fun isApp(name: String) = installedApps().any { Match.fold(it.name) == Match.fold(name) }
 

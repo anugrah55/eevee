@@ -189,6 +189,14 @@ class AgentTest {
         assertEquals("1. Open this.\n2. Then this.", result.text)
     }
 
+    @Test fun `an action the phone has confirmed is not done twice`() = runBlocking {
+        repeat(3) { model("""{"a":"set","id":1,"value":30}""") }
+        val phone = Phone(screen("com.app", el(1, "slider", "Brightness"))) { Outcome(true, "now at 31%", verified = true) }
+        val result = agent(phone, Person()).run("turn the brightness down to 30%")
+        assertEquals(1, phone.did.count { it is Act.SetValue })
+        assertTrue(result.ok)
+    }
+
     @Test fun `a note is kept for later steps`() = runBlocking {
         model("""{"a":"note","text":"the price is 499"}""", """{"a":"tap","id":1}""")
         model("""{"a":"done","text":"ok"}""")

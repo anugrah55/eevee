@@ -89,6 +89,9 @@ class Agent(
     private var note = ""
     private var wantsPhoto = false
 
+    /** The last action, if the phone has seen it take effect. */
+    private var confirmed: Act? = null
+
     /** A task that was changed on the way must not be repeated under its old name. */
     private var steered = false
 
@@ -368,6 +371,8 @@ class Agent(
         settings().pauseMs.takeIf { it > 0 }?.let { owner.working(Prompt.describe(act, here), thinking = false); delay(it) }
         // A spot on a screen that cannot be seen could be anything.
         if (here.isBlind && (act is Act.TapXY || act is Act.Swipe)) return Next.Look
+        // Doing again what the phone has just confirmed means the model did not notice that it is finished.
+        if (act == confirmed) return Next.End(RunResult(true, "Done. ${steps.last().what.sentence()}", steps))
         val tries = seen.merge(here.fingerprint to act, 1, Int::plus)!!
         if (tries == 2) { careful = true; note = "You already tried \"${Prompt.describe(act, here)}\" on this same screen. Try something else." }
         if (tries >= 3) return question("I keep trying “${Prompt.describe(act, here)}” and it is not helping. What should I do instead?")
@@ -421,6 +426,7 @@ class Agent(
         steps += Step(what, if (outcome.ok) outcome.note else "$FAILED${outcome.note}")
         batch?.add(outcome)
         if (outcome.ok) done += Memory.Done(act, screen) else careful = true
+        confirmed = act.takeIf { outcome.ok && outcome.verified }
         log("$what -> ${if (outcome.ok) "ok" else "failed"} ${outcome.note} (${acted - at}ms, settled ${timing.now() - acted}ms)")
         return outcome
     }

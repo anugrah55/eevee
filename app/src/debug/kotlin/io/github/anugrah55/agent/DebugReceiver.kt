@@ -110,6 +110,7 @@ class DebugReceiver : BroadcastReceiver() {
                 "resume" -> service.session.resume()
                 "dismiss" -> service.session.dismiss()
                 "forget" -> service.memory.clear()
+                "quiet" -> { service.speaker.hush(); service.store.update { it.copy(speakReplies = !intent.getBooleanExtra("on", true)) } }
                 "photo" -> service.store.update { it.copy(alwaysScreenshot = intent.getBooleanExtra("on", false)) }
             }
             "eevee.ACT" -> service.scope.launch {

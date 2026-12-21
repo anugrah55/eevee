@@ -129,7 +129,7 @@ class Hands(private val service: AgentService) {
             delay(90)
             node.refresh()
             val off = percent - now()
-            if (abs(off) <= 1) return Outcome(true, "now at ${now()}%", verified = true)
+            if (abs(off) <= 1) return Outcome(true, "now at ${now()}%, which is as close as it goes", verified = true)
             aim += off
         }
         if (abs(now() - percent) > 4) {
