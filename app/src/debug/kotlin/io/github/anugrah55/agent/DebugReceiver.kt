@@ -42,6 +42,19 @@ class DebugReceiver : BroadcastReceiver() {
         val service = AgentService.live.value ?: return Unit.also { Log.e("EeveeAct", "service is off") }
         when (intent.action) {
             "eevee.LOOK" -> DebugHooks.dump(service)
+            "eevee.RAW" -> service.windows.forEach { w ->
+                fun walk(n: android.view.accessibility.AccessibilityNodeInfo, depth: Int) {
+                    val r = android.graphics.Rect().also(n::getBoundsInScreen)
+                    Log.i("EeveeRaw", "  ".repeat(depth) + "${n.className?.toString()?.substringAfterLast('.')} t='${n.text?.take(40) ?: ""}' d='${n.contentDescription?.take(40) ?: ""}' id=${n.viewIdResourceName?.substringAfterLast('/')} $r vis=${n.isVisibleToUser} click=${n.isClickable} check=${n.isCheckable} scroll=${n.isScrollable} imp=${n.isImportantForAccessibility}")
+                    for (i in 0 until n.childCount) {
+                        val c = n.getChild(i)
+                        if (c == null) Log.i("EeveeRaw", "  ".repeat(depth + 1) + "NULL child $i of ${n.childCount}, again=${n.getChild(i) != null}, plain=${n.getChild(i, 0) != null}, refreshed=${n.refresh()} -> ${n.childCount} ${n.getChild(i) != null}")
+                        else walk(c, depth + 1)
+                    }
+                }
+                Log.i("EeveeRaw", "== window type=${w.type} layer=${w.layer} active=${w.isActive} title=${w.title}")
+                w.root?.takeIf { it.packageName != service.packageName }?.let { walk(it, 0) }
+            }
             // Keys arrive through adb so they never need typing on the test phone.
             "eevee.KEY" -> {
                 val id = intent.getStringExtra("provider").orEmpty()

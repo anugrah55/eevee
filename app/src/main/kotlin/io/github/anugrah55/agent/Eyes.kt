@@ -130,10 +130,10 @@ class Eyes(private val service: AccessibilityService) {
                 val range = n.rangeInfo
                 var text = if (n.isEditable) hint else d.words.joinToString(" · ")
                 if (range != null) {
-                    // Sliders often carry only a raw number, so the caption just above names them.
+                    // Sliders often carry only a raw number, so the caption around or just above names them.
                     val named = d.words.filterNot { NUMERIC.matches(it) }
                     text = named.joinToString(" · ").ifBlank {
-                        elements.lastOrNull { it.role == "text" && d.box.top - it.box.bottom in -d.box.height..size.height / 12 }?.label.orEmpty()
+                        elements.lastOrNull { it.role == "text" && (it.box.clip(d.box) == d.box || d.box.top - it.box.bottom in -d.box.height..size.height / 12) }?.label.orEmpty()
                     }
                 } else if (text.isBlank() && n.isCheckable) {
                     text = d.owner?.words?.firstOrNull().orEmpty()
