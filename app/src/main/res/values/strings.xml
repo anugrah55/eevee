@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Eevee</string>
+    <string name="service_summary">Lets Eevee read the screen and tap for you</string>
+    <string name="service_description">Eevee reads what is on the screen and taps, types and scrolls to finish the task you ask for. It only acts after you give it a task, and it asks before it sends, pays, calls or deletes. While a task runs, the visible text on screen is sent to the AI provider whose key you added. Press volume down at any time to stop.</string>
+</resources>

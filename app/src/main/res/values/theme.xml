@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Eevee" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/paper</item>
+    </style>
+    <color name="paper">#F4F6F8</color>
+    <color name="ink">#15233B</color>
+    <color name="marigold">#FFB020</color>
+</resources>
