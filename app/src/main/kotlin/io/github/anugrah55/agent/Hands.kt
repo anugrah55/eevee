@@ -1,0 +1,209 @@
+package io.github.anugrah55.agent
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.math.abs
+
+/** What came of an action. [note] is written for the model, so it can recover. */
+data class Outcome(val ok: Boolean, val note: String = "", val verified: Boolean = false)
+
+/** Performs single actions on the screen and checks that each one had an effect. */
+class Hands(private val service: AgentService) {
+    /** Called with the pixel position of every touch, so the owner can follow along. */
+    var onTouch: (x: Int, y: Int, toX: Int, toY: Int) -> Unit = { _, _, _, _ -> }
+
+    /** Runs a gesture with our own pill made untouchable, so it can never swallow the tap. */
+    var clearWay: suspend (suspend () -> Boolean) -> Boolean = { it() }
+
+    suspend fun tap(live: LiveScreen, id: Int): Outcome {
+        val e = live.screen.find(id) ?: return missing(id)
+        val node = live.node(id) ?: return missing(id)
+        if (!e.enabled) return Outcome(false, "${e.name()} is disabled")
+        onTouch(e.box.centerX, e.box.centerY, e.box.centerX, e.box.centerY)
+        val before = live.screen.fingerprint
+        val clicked = generateSequence(node) { it.parent }.take(4).firstOrNull { it.isClickable }
+        if (clicked != null && didSomething(before) { clicked.performAction(AccessibilityNodeInfo.ACTION_CLICK) }) {
+            return Outcome(true, verified = flipped(node, e))
+        }
+        // Some apps ignore the click action, so touch the spot like a finger would.
+        if (didSomething(before) { touch(e.box.centerX, e.box.centerY, TAP_MS) }) return Outcome(true, verified = flipped(node, e))
+        return Outcome(false, "tapped ${e.name()} but nothing changed")
+    }
+
+    /** True when a switch, radio or tick box now shows the opposite of what it showed before. */
+    private fun flipped(node: AccessibilityNodeInfo, e: Element): Boolean {
+        if (!e.checkable) return false
+        val target = if (node.isCheckable) node else return false
+        target.refresh()
+        return Eyes.isChecked(target) != e.checked
+    }
+
+    suspend fun tapXY(live: LiveScreen, x: Int, y: Int): Outcome {
+        val px = live.screen.size.left + live.screen.size.width * x / 1000
+        val py = live.screen.size.top + live.screen.size.height * y / 1000
+        onTouch(px, py, px, py)
+        val done = didSomething(live.screen.fingerprint) { touch(px, py, TAP_MS) }
+        // A game or canvas can react without telling Android, so this is a doubt and not a failure.
+        return Outcome(true, if (done) "" else "tapped the spot, no change was reported")
+    }
+
+    suspend fun longPress(live: LiveScreen, id: Int): Outcome {
+        val e = live.screen.find(id) ?: return missing(id)
+        val node = live.node(id) ?: return missing(id)
+        onTouch(e.box.centerX, e.box.centerY, e.box.centerX, e.box.centerY)
+        val before = live.screen.fingerprint
+        val ok = node.isLongClickable && didSomething(before) { node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK) } ||
+            didSomething(before) { touch(e.box.centerX, e.box.centerY, LONG_MS) }
+        return if (ok) Outcome(true) else Outcome(false, "long press on ${e.name()} did nothing")
+    }
+
+    suspend fun type(live: LiveScreen, id: Int, text: String): Outcome {
+        val e = live.screen.find(id) ?: return missing(id)
+        var node = live.node(id) ?: return missing(id)
+        if (e.password || node.isPassword) return Outcome(false, "that field is private, ask the owner to fill it")
+        if (!node.isEditable) {
+            // Many search bars turn into a real field only after a tap.
+            val tapped = tap(live, id)
+            if (!tapped.ok) return Outcome(false, "${e.name()} is not a text field")
+            node = waitForField() ?: return Outcome(false, "tapped ${e.name()} but no text field opened")
+            if (node.isPassword) return Outcome(false, "that field is private, ask the owner to fill it")
+        }
+        onTouch(e.box.centerX, e.box.centerY, e.box.centerX, e.box.centerY)
+        if (!node.isFocused) node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
+        if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return Outcome(false, "${e.name()} did not accept text")
+        repeat(10) {
+            node.refresh()
+            if (node.text?.toString()?.trim().orEmpty().equals(text.trim(), ignoreCase = true)) return Outcome(true, verified = true)
+            delay(40)
+        }
+        return Outcome(true, "typed, but the field now shows \"${node.text?.take(60) ?: ""}\"")
+    }
+
+    private suspend fun waitForField(): AccessibilityNodeInfo? {
+        repeat(20) {
+            service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable && it.packageName != service.packageName }?.let { return it }
+            delay(60)
+        }
+        return null
+    }
+
+    suspend fun submit(live: LiveScreen, id: Int): Outcome {
+        val node = live.node(id)?.takeIf { it.isEditable } ?: waitForField() ?: return Outcome(false, "there is no text field to submit")
+        if (!node.isFocused) node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val ok = didSomething(live.screen.fingerprint) { node.performAction(AccessibilityAction.ACTION_IME_ENTER.id) }
+        return if (ok) Outcome(true) else Outcome(false, "pressing enter did nothing, look for a search or go button")
+    }
+
+    suspend fun setValue(live: LiveScreen, id: Int, percent: Int): Outcome {
+        val e = live.screen.find(id) ?: return missing(id)
+        val node = live.node(id) ?: return missing(id)
+        val range = node.rangeInfo ?: return Outcome(false, "${e.name()} is not a slider")
+        fun now(): Int = node.rangeInfo?.let { ((it.current - it.min) / (it.max - it.min) * 100).toInt() } ?: -1
+        val x = e.box.left + e.box.width * percent / 100
+        onTouch(e.box.left + e.box.width * now().coerceIn(0, 100) / 100, e.box.centerY, x, e.box.centerY)
+        val target = range.min + (range.max - range.min) * percent / 100f
+        node.performAction(
+            AccessibilityAction.ACTION_SET_PROGRESS.id,
+            Bundle().apply { putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, target) },
+        )
+        repeat(8) {
+            delay(50)
+            node.refresh()
+            if (abs(now() - percent) <= 3) return Outcome(true, "now at ${now()}%", verified = true)
+        }
+        // Drag the thumb instead. The usable track is a little shorter than the control.
+        val inset = e.box.height / 2
+        fun at(p: Int) = e.box.left + inset + (e.box.width - 2 * inset) * p.coerceIn(0, 100) / 100
+        drag(at(now()), e.box.centerY, at(percent), e.box.centerY, 280)
+        delay(250)
+        node.refresh()
+        return if (abs(now() - percent) <= 6) Outcome(true, "now at ${now()}%", verified = true) else Outcome(false, "the slider is at ${now()}%, not $percent%")
+    }
+
+    suspend fun scroll(live: LiveScreen, id: Int?, dir: Dir): Outcome {
+        val e = id?.let { live.screen.find(it) }?.takeIf { it.scrollable }
+            ?: live.screen.elements.filter { it.scrollable && it.role != "field" }.maxByOrNull { it.box.area }
+        val box = e?.box ?: live.screen.size
+        val node = e?.let { live.node(it.id) }
+        val action = when (dir) {
+            Dir.Down -> AccessibilityAction.ACTION_SCROLL_DOWN
+            Dir.Up -> AccessibilityAction.ACTION_SCROLL_UP
+            Dir.Left -> AccessibilityAction.ACTION_SCROLL_LEFT
+            Dir.Right -> AccessibilityAction.ACTION_SCROLL_RIGHT
+        }
+        val before = live.screen.fingerprint
+        val plain = if (dir == Dir.Down || dir == Dir.Right) AccessibilityAction.ACTION_SCROLL_FORWARD else AccessibilityAction.ACTION_SCROLL_BACKWARD
+        val offered = node?.actionList?.let { list -> listOf(action, plain).firstOrNull(list::contains) }
+        val dx = box.width * 3 / 10
+        val dy = box.height * 3 / 10
+        val (x1, y1, x2, y2) = when (dir) {
+            Dir.Down -> listOf(box.centerX, box.centerY + dy, box.centerX, box.centerY - dy)
+            Dir.Up -> listOf(box.centerX, box.centerY - dy, box.centerX, box.centerY + dy)
+            Dir.Right -> listOf(box.centerX + dx, box.centerY, box.centerX - dx, box.centerY)
+            Dir.Left -> listOf(box.centerX - dx, box.centerY, box.centerX + dx, box.centerY)
+        }
+        onTouch(x1, y1, x2, y2)
+        val moved = offered != null && didSomething(before) { node.performAction(offered.id) } ||
+            didSomething(before) { drag(x1, y1, x2, y2, SWIPE_MS) }
+        return if (moved) Outcome(true) else Outcome(false, "it does not scroll ${dir.name.lowercase()} any further")
+    }
+
+    suspend fun swipe(live: LiveScreen, a: Act.Swipe): Outcome {
+        val s = live.screen.size
+        fun px(v: Int) = s.left + s.width * v / 1000
+        fun py(v: Int) = s.top + s.height * v / 1000
+        onTouch(px(a.x1), py(a.y1), px(a.x2), py(a.y2))
+        return if (drag(px(a.x1), py(a.y1), px(a.x2), py(a.y2), SWIPE_MS)) Outcome(true) else Outcome(false, "the swipe was interrupted")
+    }
+
+    fun global(action: Int): Outcome = Outcome(service.performGlobalAction(action))
+
+    /** Runs [action] and reports whether the app reacted within a moment. */
+    private suspend fun didSomething(before: Int, action: suspend () -> Boolean): Boolean {
+        val count = service.eventCount
+        if (!action()) return false
+        val end = SystemClock.uptimeMillis() + REACT_MS
+        while (SystemClock.uptimeMillis() < end) {
+            if (service.eventCount != count) return true
+            delay(16)
+        }
+        return service.look().screen.fingerprint != before
+    }
+
+    private suspend fun touch(x: Int, y: Int, ms: Long) = clearWay {
+        dispatch(Path().apply { moveTo(x.toFloat(), y.toFloat()) }, ms)
+    }
+
+    private suspend fun drag(x1: Int, y1: Int, x2: Int, y2: Int, ms: Long) = clearWay {
+        dispatch(Path().apply { moveTo(x1.toFloat(), y1.toFloat()); lineTo(x2.toFloat(), y2.toFloat()) }, ms)
+    }
+
+    private suspend fun dispatch(path: Path, ms: Long): Boolean = suspendCancellableCoroutine { cont ->
+        val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, ms)).build()
+        val callback = object : AccessibilityService.GestureResultCallback() {
+            override fun onCompleted(g: GestureDescription?) { if (cont.isActive) cont.resume(true) }
+            override fun onCancelled(g: GestureDescription?) { if (cont.isActive) cont.resume(false) }
+        }
+        if (!service.dispatchGesture(gesture, callback, null) && cont.isActive) cont.resume(false)
+    }
+
+    private fun missing(id: Int) = Outcome(false, "element $id is not on this screen")
+
+    companion object {
+        private const val TAP_MS = 60L
+        private const val LONG_MS = 650L
+        private const val SWIPE_MS = 260L
+        private const val REACT_MS = 450L
+
+        fun Element.name() = if (label.isNotBlank()) "\"${label.take(40)}\"" else "$role $id"
+    }
+}

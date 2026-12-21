@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,6 +17,8 @@ import kotlinx.coroutines.flow.asStateFlow
 class AgentService : AccessibilityService() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val eyes by lazy { Eyes(this) }
+    val hands by lazy { Hands(this) }
+    val shortcuts by lazy { Shortcuts(this) }
 
     /** When another app last changed something on screen, on the uptime clock. */
     @Volatile var lastEventAt = 0L
@@ -30,6 +33,27 @@ class AgentService : AccessibilityService() {
     private val activityNames = HashMap<String, Boolean>()
 
     fun look(): LiveScreen = eyes.look(activity)
+
+    /** Performs one action. Finishing, asking and highlighting belong to the run, not to the hands. */
+    suspend fun perform(act: Act, live: LiveScreen): Outcome = when (act) {
+        is Act.Tap -> hands.tap(live, act.id)
+        is Act.TapXY -> hands.tapXY(live, act.x, act.y)
+        is Act.LongPress -> hands.longPress(live, act.id)
+        is Act.TypeText -> hands.type(live, act.id, act.text)
+        is Act.Submit -> hands.submit(live, act.id)
+        is Act.SetValue -> hands.setValue(live, act.id, act.percent)
+        is Act.Scroll -> hands.scroll(live, act.id, act.dir)
+        is Act.Swipe -> hands.swipe(live, act)
+        Act.Back -> hands.global(GLOBAL_ACTION_BACK)
+        Act.Home -> hands.global(GLOBAL_ACTION_HOME)
+        Act.Recents -> hands.global(GLOBAL_ACTION_RECENTS)
+        Act.Notifications -> hands.global(GLOBAL_ACTION_NOTIFICATIONS)
+        Act.QuickSettings -> hands.global(GLOBAL_ACTION_QUICK_SETTINGS)
+        is Act.Wait -> Outcome(true).also { delay(act.ms.toLong()) }
+        is Act.OpenApp, is Act.OpenSettings, is Act.SetAlarm, is Act.SetTimer, is Act.Search,
+        is Act.WhatsApp, is Act.Dial, is Act.Maps -> shortcuts.run(act)
+        is Act.Highlight, is Act.Ask, is Act.Done, Act.LookCloser -> Outcome(true)
+    }
 
     override fun onServiceConnected() {
         _live.value = this
