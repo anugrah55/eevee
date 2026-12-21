@@ -543,7 +543,8 @@ class Agent(
             outcome = device.perform(act)
         }
         val acted = timing.now()
-        device.settle(act, before)
+        // These change nothing on the screen, and have already been checked.
+        if (act !is Act.Torch && act !is Act.Volume && act !is Act.Louder && act !is Act.Media && act != Act.Screenshot) device.settle(act, before)
         timing.action(what, at, acted - at, timing.now() - acted)
         steps += Step(what, if (outcome.ok) outcome.note else "$FAILED${outcome.note}")
         batch?.add(outcome)
