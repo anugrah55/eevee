@@ -48,6 +48,11 @@ class NamesTest {
         assertEquals(emptyList<String>(), Names.unseen("It is set to 6:30 AM.", "Alarm 6:30 AM"))
     }
 
+    @Test fun `storage is counted the way phones advertise it`() {
+        assertEquals("128", Facts.gigabytes(128_000_000_000))
+        assertEquals("43.6", Facts.gigabytes(43_560_000_000))
+    }
+
     @Test fun `questions are told apart from requests`() {
         for (q in listOf("Which Wi-Fi network am I connected to?", "Is Bluetooth on?", "How much battery do I have left?", "What's the weather in Delhi today?")) assertTrue(q, LocalPlanner.asks(q))
         for (r in listOf("Can you turn on Wi-Fi?", "Is Wi-Fi off? Then turn it on", "Turn on Bluetooth", "Do not disturb on", "Open YouTube")) assertFalse(r, LocalPlanner.asks(r))

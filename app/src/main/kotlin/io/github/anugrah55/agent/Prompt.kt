@@ -65,7 +65,7 @@ Answer in plain sentences, at most 120 words, using only what is on the screen. 
 
     fun build(
         mode: Mode, task: String, steps: List<Step>, screen: Screen, instructions: String,
-        jpeg: String?, now: LocalDateTime = LocalDateTime.now(), note: String = "", earlier: Exchange? = null,
+        jpeg: String?, now: LocalDateTime = LocalDateTime.now(), note: String = "", earlier: Exchange? = null, facts: String = "",
     ): Ask {
         val system = buildString {
             append(CORE).append("\n\n").append(when (mode) { Mode.Act -> ACTIONS; Mode.Guide -> GUIDE; Mode.Read -> READ })
@@ -73,6 +73,7 @@ Answer in plain sentences, at most 120 words, using only what is on the screen. 
         }
         val user = buildString {
             if (earlier != null) append("Just before, the owner asked: ").append(earlier.task.take(300)).append("\nYou answered: ").append(earlier.answer.take(500)).append("\n\n")
+            if (facts.isNotBlank()) append("Facts about this phone right now. If they answer the task, use done at once: ").append(facts).append("\n\n")
             append("Task: ").append(task)
             append("\nNow: ").append(now.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm")))
             if (steps.isNotEmpty()) {

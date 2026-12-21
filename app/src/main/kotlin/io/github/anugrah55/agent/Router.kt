@@ -24,7 +24,9 @@ class Router(
     }
 
     val hasKey get() = providers().any { it.usable }
-    val hasVision get() = providers().any { p -> p.usable && p.models.any { it.vision } }
+
+    /** Whether a picture could be sent now. The model that reads pictures may have used up its day. */
+    fun canSee() = routes(Need(vision = true), PICTURE_TOKENS + 1500, inMs = 5_000).isNotEmpty()
 
     /**
      * Streams a reply, trying the next model if one fails before saying anything. Once [onText] has
@@ -62,6 +64,7 @@ class Router(
             onWait(((left + 999) / 1000).toInt())
             delay(500)
         }
+        providers().filter { it.usable }.forEach { p -> p.models.forEach { m -> log("${m.id}: ${quota.obstacle(p, m, tokens) ?: "free"}, in 25 s ${quota.obstacle(p, m, tokens, PATIENCE_MS) ?: "free"}") } }
         throw last?.takeIf { !it.rateLimited } ?: ChatError(429, if (hasKey) "Your free limits are used up for now. They refill over time" else "Add a free AI key first")
     }
 
@@ -71,8 +74,9 @@ class Router(
 
     companion object {
         private const val PATIENCE_MS = 25_000L
+        private const val PICTURE_TOKENS = 2048
 
         /** Groq counts the reply allowance up front, so it is part of the estimate. */
-        fun estimate(ask: Ask): Int = ((ask.system.length + ask.user.length) / 3.4).toInt() + (if (ask.jpeg != null) 2048 else 0) + ask.maxTokens
+        fun estimate(ask: Ask): Int = ((ask.system.length + ask.user.length) / 3.4).toInt() + (if (ask.jpeg != null) PICTURE_TOKENS else 0) + ask.maxTokens
     }
 }

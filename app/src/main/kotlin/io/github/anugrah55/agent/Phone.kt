@@ -23,5 +23,6 @@ class Phone(private val service: AgentService) : Device {
         settledAt = SystemClock.uptimeMillis()
     }
 
+    override val facts get() = Facts.read(service)
     override suspend fun photo(screen: Screen): String? = Camera.shoot(service, screen, live?.windowId ?: -1)
 }

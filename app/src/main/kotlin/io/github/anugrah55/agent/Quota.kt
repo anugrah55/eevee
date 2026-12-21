@@ -30,28 +30,36 @@ class Quota(private val load: () -> String, private val save: (String) -> Unit, 
     private fun key(p: Provider, m: Model) = "${p.id}|${m.id}"
 
     /** [inMs] asks about a moment from now, to tell a short wait from a used-up day. */
-    @Synchronized fun canSend(p: Provider, m: Model, tokens: Int, inMs: Long = 0): Boolean {
+    fun canSend(p: Provider, m: Model, tokens: Int, inMs: Long = 0): Boolean = obstacle(p, m, tokens, inMs) == null
+
+    /** What stops a request from going out, or null when nothing does. */
+    @Synchronized fun obstacle(p: Provider, m: Model, tokens: Int, inMs: Long = 0): String? {
         val t = now() + inMs
         val k = key(p, m)
-        if ((blockedUntil[k] ?: 0) > t || (blockedUntil[p.id] ?: 0) > t) return false
-        val mine = recent(k, t)
+        val until = maxOf(blockedUntil[k] ?: 0, blockedUntil[p.id] ?: 0)
+        if (until > t) return "refused for another ${(until - now()) / 1000}s"
         // What the provider itself says is left beats this phone's own estimate of the last minute.
         val known = reported[k]?.tokens != null && t - reported.getValue(k).at < MINUTE + inMs
-        if (!fits(if (known) m.limits.copy(tokensPerMinute = null) else m.limits, mine, tokens, t)) return false
-        if (!fits(p.limits, p.models.flatMap { recent(key(p, it), t) }, tokens, t)) return false
-        val r = reported[k] ?: return true
+        full(if (known) m.limits.copy(tokensPerMinute = null) else m.limits, recent(k, t), tokens, t)?.let { return it }
+        full(p.limits, p.models.flatMap { recent(key(p, it), t) }, tokens, t)?.let { return "$it, all models" }
+        val r = reported[k] ?: return null
         val gone = (t - r.at) / 1000.0
         val requestsLeft = r.requests?.let { it + gone * (m.limits.perDay ?: 0) / 86_400 }
         val tokensLeft = r.tokens?.let { minOf(it + gone * (m.limits.tokensPerMinute ?: 0) / 60, (m.limits.tokensPerMinute ?: Int.MAX_VALUE).toDouble()) }
-        return (requestsLeft == null || requestsLeft >= 1) && (tokensLeft == null || tokensLeft >= tokens)
+        if (requestsLeft != null && requestsLeft < 1) return "no requests left today"
+        if (tokensLeft != null && tokensLeft < tokens) return "${tokensLeft.toInt()} of $tokens tokens left this minute"
+        return null
     }
 
-    private fun fits(l: Limits, uses: List<Use>, tokens: Int, t: Long): Boolean {
+    private fun full(l: Limits, uses: List<Use>, tokens: Int, t: Long): String? {
         val minute = uses.filter { t - it.at < MINUTE }
-        return (l.perMinute == null || minute.size < l.perMinute) &&
-            (l.perDay == null || uses.size < l.perDay) &&
-            (l.tokensPerMinute == null || minute.sumOf { it.tokens } + tokens <= l.tokensPerMinute) &&
-            (l.tokensPerDay == null || uses.sumOf { it.tokens } + tokens <= l.tokensPerDay)
+        return when {
+            l.perMinute != null && minute.size >= l.perMinute -> "${minute.size} requests this minute"
+            l.perDay != null && uses.size >= l.perDay -> "${uses.size} requests today"
+            l.tokensPerMinute != null && minute.sumOf { it.tokens } + tokens > l.tokensPerMinute -> "${minute.sumOf { it.tokens }} tokens this minute"
+            l.tokensPerDay != null && uses.sumOf { it.tokens } + tokens > l.tokensPerDay -> "${uses.sumOf { it.tokens }} tokens today"
+            else -> null
+        }
     }
 
     private fun recent(k: String, t: Long): List<Use> = uses[k]?.also { list -> list.removeAll { now() - it.at >= DAY } }?.filter { t - it.at < DAY }.orEmpty()

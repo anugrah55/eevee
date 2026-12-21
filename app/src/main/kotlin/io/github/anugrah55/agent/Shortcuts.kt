@@ -80,6 +80,11 @@ class Shortcuts(private val service: AgentService) {
         }
         val action = PAGES[act.page] ?: PAGES.entries.firstOrNull { Match.score(act.page, it.key) >= 70 }?.value
             ?: return start(Intent(Settings.ACTION_SETTINGS).addFlags(FRESH), "opened the main settings page, there is no direct link to ${act.page}")
+        if (action == Settings.ACTION_INTERNAL_STORAGE_SETTINGS) {
+            // Samsung's storage page only passes the request on, in a way that makes Android ask which app to use.
+            val direct = Intent("com.sec.android.app.myfiles.RUN_STORAGE_ANALYSIS").setPackage("com.sec.android.app.myfiles")
+            if (direct.resolveActivity(service.packageManager) != null) return start(direct.addFlags(FRESH), "opened storage settings")
+        }
         val page = Intent(action).addFlags(FRESH)
         // Other apps can claim the same page, and then Android asks which one to use.
         val own = Intent(page).setPackage("com.android.settings")

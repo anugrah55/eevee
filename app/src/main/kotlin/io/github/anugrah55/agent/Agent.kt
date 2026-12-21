@@ -25,6 +25,9 @@ interface Device {
 
     /** A numbered picture as base64 JPEG, or null when the screen may not be captured. */
     suspend fun photo(screen: Screen): String?
+
+    /** What the phone knows about itself, such as its battery level. */
+    val facts: String get() = ""
 }
 
 /** The person holding the phone. */
@@ -302,12 +305,13 @@ class Agent(
             }
             var jpeg: String? = null
             if (settings().alwaysScreenshot || wantsPhoto || screen.isPoor) {
-                jpeg = if (router.hasVision) device.photo(screen) else null
+                // Without a model that can look, carrying on with the list beats giving up.
+                jpeg = if (router.canSee()) device.photo(screen) else null
                 if (jpeg == null && wantsPhoto) note = "No picture of this screen is available. Use the list."
                 wantsPhoto = false
             }
             owner.working(if (mode == Mode.Read) "Reading the screen" else "Thinking", thinking = true)
-            val ask = Prompt.build(mode, task, steps, screen, settings().instructions, jpeg, note = note, earlier = earlier)
+            val ask = Prompt.build(mode, task, steps, screen, settings().instructions, jpeg, note = note, earlier = earlier, facts = if (onlyAsked) device.facts else "")
             note = ""
             var next: Next = Next.Go
             var acted = 0
@@ -388,7 +392,7 @@ class Agent(
     private fun finish(act: Act.Done, batch: List<Outcome>, mode: Mode): Next {
         if (mode == Mode.Act && steps.isNotEmpty() && !challenged) {
             val shown = device.look().elements.joinToString("\n") { "${it.label} ${it.value} ${it.percent ?: ""}" }
-            val unseen = Names.unseen(act.summary, shown + words + steps.joinToString { "${it.what} ${it.result}" })
+            val unseen = Names.unseen(act.summary, shown + words + (if (onlyAsked) device.facts else "") + steps.joinToString { "${it.what} ${it.result}" })
             if (unseen.isNotEmpty()) {
                 challenged = true
                 log("answer has ${unseen.size} numbers that are not on the screen")
