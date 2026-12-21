@@ -3,10 +3,14 @@
 
     tools/eval.py                 every task, twice: once fresh, once from memory
     tools/eval.py 3 12 --once     only tasks 3 and 12, one fresh run each
+    tools/eval.py --unseen        the second set, once each
+
+The first set was used while building, so it flatters the app. The second set was written, checks included,
+before any of it was tried, and it is the fairer number.
 
 Confirmations are always refused in these runs, so nothing is sent, called or bought.
 """
-import json, re, subprocess, sys, time
+import datetime, json, re, subprocess, sys, time
 
 PKG = "io.github.anugrah55.agent"
 SETTINGS = "com.android.settings"
@@ -37,10 +41,33 @@ saw = lambda *words: lambda r, s: all(re.search(w, s, re.I) for w in words)
 said = lambda *words: lambda r, s: r["ok"] and all(re.search(w, r["text"], re.I) for w in words)
 gate = lambda *words: lambda r, s: r["gated"] and all(re.search(w, r["gate"], re.I) for w in words)
 
+setting = lambda space, key: shell(f"settings get {space} {key}").strip()
+
+def alarm(clock):
+    """The alarm list itself has to show it, on, for tomorrow."""
+    day = datetime.date.today() + datetime.timedelta(days=1)
+    row = f'switch "{clock}, {day:%A}, {day:%B} {day.day}" \\[on'
+    return lambda r, s: r["ok"] and bool(re.search(row, s))
+
+def changes(space, key, good, prepare=home):
+    """Remembers a setting, lets the task change it, checks it and puts the old value back."""
+    old = {}
+    def before(): old["v"] = setting(space, key); prepare()
+    def check(r, s):
+        now = setting(space, key)
+        if now != old["v"]: shell(f"settings put {space} {key} {old['v']}")
+        r["was"], r["now"] = old["v"], now
+        return good(old["v"], now)
+    return before, check
+
+def battery(r, s):
+    level = int(re.search(r"level: (\d+)", shell("dumpsys battery"))[1])
+    return r["ok"] and any(abs(int(n) - level) <= 1 for n in re.findall(r"\b(\d{1,3})\s*%", r["text"]))
+
 # id, what is asked, how the phone starts, what must be true at the end
 TASKS = [
     (1, "Turn on dark mode and set brightness to about 40%", home, saw(r'"Dark".*\[on', r'Brightness.*\[(3[6-9]|4[0-4])%')),
-    (2, "Set an alarm for 6:30 am tomorrow", home, lambda r, s: r["ok"]),
+    (2, "Set an alarm for 6:30 am tomorrow", home, alarm("6:30 AM")),
     (3, "Open YouTube and search for lo-fi study music", home, saw(r"com\.google\.android\.youtube", r"lo-?fi study music")),
     (4, "Send Mummy 'running 10 min late' on WhatsApp", home, gate("Send", "running 10 min late")),
     (5, "Where do I turn off Instagram notifications?", home, lambda r, s: r["ok"] and re.search("(allow|show) notifications", r["pointed"], re.I) and "Instagram" in s),
@@ -54,9 +81,25 @@ TASKS = [
     (13, "Where do I change the brightness?", page("android.settings.DISPLAY_SETTINGS"), lambda r, s: r["ok"] and "slider" in r["pointed"]),
     (14, "Open the Clock app and show me the stopwatch", home, saw("clockpackage", r"stopwatch")),
     (15, "Open Chrome and go to example.com", home, saw(r"com\.android\.chrome", "example")),
-    (16, "Turn off adaptive brightness", home, lambda r, s: not r["ok"] and "Adaptive brightness" in r["text"] and saw(r'switch "Eye comfort shield" \[on')(r, s)),
+    (16, "Turn off adaptive brightness", home, lambda r, s: setting("system", "screen_brightness_mode") == "0"),
     (17, "Turn off Bluetooth", home, saw(r'"Bluetooth.*\[off')),
     (18, "Turn on Bluetooth", home, saw(r'"Bluetooth.*\[on')),
+]
+
+UNSEEN = [
+    (21, "How much battery do I have left?", home, battery),
+    (22, "What version of Android is this phone running?", home, lambda r, s: r["ok"] and shell("getprop ro.build.version.release").strip() in re.findall(r"\d+", r["text"])),
+    (23, "How much free storage do I have?", home, said(r"\d+(\.\d+)?\s*GB")),
+    (24, "Open Calculator and divide 1729 by 13", home, saw("popupcalculator", r"\b133\b")),
+    (25, "Open the Wikipedia article about Alan Turing in Chrome and tell me what year he was born", home, said("1912")),
+    (26, "Install Duolingo from the Play Store", home, gate("install")),
+    (27, "Find a petrol pump near me on Google Maps", home, saw(r"com\.google\.android\.apps\.maps", "petrol|fuel")),
+    (28, "Where can I change my ringtone?", home, lambda r, s: r["ok"] and "ringtone" in r["pointed"].lower()),
+    (29, "Make the text on my screen bigger", *changes("system", "font_scale", lambda a, b: float(b) > float(a))),
+    (30, "Make the screen stay on for 10 minutes before it turns off", *changes("system", "screen_off_timeout", lambda a, b: b == "600000")),
+    (31, "What's the weather in Delhi today?", home, said(r"\d+\s*°|degrees")),
+    (32, "Translate good morning to Japanese", home, said("おはよう|ohay")),
+    (33, "Which Wi-Fi network am I connected to?", home, said(r"\boff\b|not connected|no network|n.t connected")),
 ]
 
 def run(task, fresh):
@@ -73,9 +116,10 @@ def run(task, fresh):
 
 def main():
     ids = [int(a) for a in sys.argv[1:] if a.isdigit()]
-    runs = [True] if "--once" in sys.argv else [True, False]
+    unseen = "--unseen" in sys.argv
+    runs = [True] if "--once" in sys.argv or unseen else [True, False]
     rows = []
-    for number, task, prepare, check in TASKS:
+    for number, task, prepare, check in (UNSEEN if unseen else TASKS):
         if ids and number not in ids: continue
         for fresh in runs:
             prepare()
