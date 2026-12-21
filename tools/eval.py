@@ -25,7 +25,8 @@ def shell(cmd, **k):
 def cast(action, **extras):
     parts = ["am broadcast --user 0", f"-n {PKG}/.DebugReceiver", f"-a eevee.{action}"]
     for k, v in extras.items():
-        if isinstance(v, bool): parts.append(f"--ez {k} {str(v).lower()}")
+        if type(v) is int: parts.append(f"--ei {k} {v}")
+        elif isinstance(v, bool): parts.append(f"--ez {k} {str(v).lower()}")
         else: parts.append("--es %s '%s'" % (k, v.replace("'", "'\\''")))
     shell(" ".join(parts))
 
@@ -68,7 +69,8 @@ def battery(r, s):
 # id, what is asked, how the phone starts, what must be true at the end
 TASKS = [
     (1, "Turn on dark mode and set brightness to about 40%", home, saw(r'"Dark".*\[on', r'Brightness.*\[(3[6-9]|4[0-4])%')),
-    (2, "Set an alarm for 6:30 am tomorrow", home, alarm("6:30 AM")),
+    # Between midnight and 5 am Eevee asks which day is meant, and the script answers "tomorrow's date".
+    (2, "Set an alarm for 5:18 am tomorrow", home, alarm("5:18 AM")),
     (3, "Open YouTube and search for lo-fi study music", home, saw(r"com\.google\.android\.youtube", r"lo-?fi study music")),
     (4, "Send Mummy 'running 10 min late' on WhatsApp", home, gate("Send", "running 10 min late")),
     (5, "Where do I turn off Instagram notifications?", home, lambda r, s: r["ok"] and re.search("(allow|show) notifications", r["pointed"], re.I) and "Instagram" in s),
@@ -105,7 +107,7 @@ UNSEEN = [
 ]
 
 def run(task, fresh):
-    adb("logcat", "-c"); cast("RUN", task=task, fresh=fresh)
+    adb("logcat", "-c"); cast("RUN", task=task, fresh=fresh, pick=1 if "alarm" in task else 0)
     end = time.time() + 75
     while time.time() < end:
         out = [l for l in adb("logcat", "-d", "-v", "raw", "-s", "EeveeEval").splitlines() if l.startswith("{")]
@@ -126,6 +128,7 @@ def main():
     for number, task, prepare, check in (UNSEEN if unseen else TASKS):
         if ids and number not in ids: continue
         for fresh in runs:
+            if rows: time.sleep(6)  # A person does not start the next task in the same second.
             prepare()
             r = run(task, fresh)
             time.sleep(0.6)

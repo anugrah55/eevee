@@ -95,7 +95,7 @@ fun SetupSteps(state: SetupState, onKeys: () -> Unit, onChanged: () -> Unit) {
 fun WhatLeaves() = Card {
     Text("What leaves your phone", style = Type.Heading, color = MaterialTheme.colorScheme.onSurface)
     Body("While a task runs, the text on your screen goes to the AI provider whose key you add, and sometimes a picture of the screen too. That can include private messages, and free plans can have weaker privacy, so read the provider's terms.")
-    Body("Nothing else is sent. There is no Eevee server and no tracking. Pictures are never saved. History stays here and clears with one tap.")
+    Body("Nothing else is sent, unless you switch on online speech on a phone that cannot turn speech into text by itself. There is no Eevee server and no tracking. Pictures are never saved. History stays here and clears with one tap.")
 }
 
 @Composable

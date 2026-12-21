@@ -110,10 +110,10 @@ class Session(private val service: AgentService) : Owner {
 
     private var spoken = false
 
-    /** Hears a task and starts it the moment the words are final. */
     /** True while Eevee's own app is in front, where the pill would only cover its buttons. */
     val inOwnApp = kotlinx.coroutines.flow.MutableStateFlow(false)
 
+    /** Hears a task and starts it the moment the words are final. */
     fun listen() {
         if (running) return
         _ui.value = Ui.Listening()
