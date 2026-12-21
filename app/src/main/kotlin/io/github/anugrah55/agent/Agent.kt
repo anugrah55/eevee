@@ -93,6 +93,12 @@ class Agent(
     private var words = ""
     private val strangers = HashSet<String>()
 
+    /** An answer with numbers that were never on the screen is sent back once. */
+    private var challenged = false
+
+    /** Set while the owner has only asked something, so nothing may be changed to find the answer. */
+    private var onlyAsked = false
+
     /** The last action, if the phone has seen it take effect. */
     private var confirmed: Act? = null
 
@@ -112,6 +118,7 @@ class Agent(
     }
 
     suspend fun run(task: String): RunResult {
+        onlyAsked = LocalPlanner.asks(task)
         words = listOfNotNull(task, earlier?.task, earlier?.answer).joinToString("\n")
         if (see() == null) return blind()
         val mode = LocalPlanner.mode(task)
@@ -289,6 +296,7 @@ class Agent(
                 steps += Step("The owner said: $said", "")
                 steered = true
                 words += "\n$said"
+                if (!LocalPlanner.asks(said)) onlyAsked = false
                 if (LocalPlanner.mode(said) == Mode.Act) mode = Mode.Act
                 seen.clear()
             }
@@ -347,7 +355,14 @@ class Agent(
                     }
                     // Numbers belong to the screen the model saw, so follow each control to where it is now.
                     val now = here ?: device.look()
-                    val moved = follow(act, screen, now)
+                    val meant = Names.settle(act, screen) ?: act.takeIf { !strangers.add("$act") }?.let { if (it is Act.Tap) Act.Tap(it.id) else it }
+                    if (meant == null) {
+                        note = "“${(act as? Act.Tap)?.name ?: (act as? Act.LongPress)?.name}” is not control number ${(act as? Act.Tap)?.id ?: (act as? Act.LongPress)?.id}. Copy the number and the name from the same line of the list."
+                        log("$act does not match the list")
+                        next = Next.Look
+                        break
+                    }
+                    val moved = follow(meant, screen, now)
                     if (moved == null) { next = Next.Look; break }
                     next = if (mode == Mode.Act) step(moved, now, batch) else guide(moved, now, mode)
                     here = null
@@ -371,6 +386,16 @@ class Agent(
 
     /** A claim to be finished only counts when the phone has seen the last actions take effect. */
     private fun finish(act: Act.Done, batch: List<Outcome>, mode: Mode): Next {
+        if (mode == Mode.Act && steps.isNotEmpty() && !challenged) {
+            val shown = device.look().elements.joinToString("\n") { "${it.label} ${it.value} ${it.percent ?: ""}" }
+            val unseen = Names.unseen(act.summary, shown + words + steps.joinToString { "${it.what} ${it.result}" })
+            if (unseen.isNotEmpty()) {
+                challenged = true
+                log("answer has ${unseen.size} numbers that are not on the screen")
+                note = "Your answer says ${unseen.take(3).joinToString()}, which the screen does not show. Look again. Put right what went wrong, or answer with what the screen really shows."
+                return Next.Look
+            }
+        }
         if (mode != Mode.Act || batch.all { it.ok && it.verified }) return Next.End(RunResult(true, act.summary.sentence(), steps))
         note = "Check that the screen really shows the task is finished. If it does, reply with done."
         return Next.Look
@@ -428,6 +453,11 @@ class Agent(
         if (tries >= 3) return question("I keep trying “${Prompt.describe(act, here)}” and it is not helping. What should I do instead?")
 
         Gate.handOver(act, here)?.let { return question(it) }
+        if (onlyAsked && changesSetting(act, here)) {
+            note = "The owner only asked a question, so no switch or slider may be changed. Answer with done from what the screen shows now."
+            log("${Prompt.describe(act, here)} was blocked, because the owner only asked a question")
+            return Next.Look
+        }
         val other = otherSwitch(act, here)
         if (other != null && strangers.add(other)) {
             note = "“$other” is not what the owner asked for, so it was not touched. If the right control is not here, use find, or tell the owner."
@@ -456,6 +486,12 @@ class Agent(
         }
         val outcome = perform(gatedAct, here, batch)
         return if (outcome.ok) Next.Go else Next.Look
+    }
+
+    private fun changesSetting(act: Act, screen: Screen): Boolean {
+        if (act is Act.SetValue) return true
+        val e = (act as? Act.Tap)?.let { screen.find(it.id) } ?: return false
+        return e.role in setOf("switch", "checkbox", "radio") || e.checkable && (screen.pkg.endsWith(".settings") || screen.pkg == "com.samsung.android.lool" || screen.pkg == "com.android.systemui")
     }
 
     /** Names a settings switch that shares no word with anything the owner said. Models reach for a similar one when the right one is missing. */

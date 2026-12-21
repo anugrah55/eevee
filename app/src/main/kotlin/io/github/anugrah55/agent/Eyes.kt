@@ -134,7 +134,7 @@ class Eyes(private val service: AccessibilityService) {
             // Many cells of one size are a grid, like a calendar, where each cell is its own target. Otherwise they only caption their row.
             val grids = drafts.filter { Grid.isGrid(it.cells.map(Draft::box)) }.toSet()
             val shown = grids.flatMapTo(HashSet()) { it.cells }
-            for (d in drafts) {
+            for (d in Grid.inReadingOrder(drafts, { it.role == "button" }, Draft::box)) {
                 if (d.cell && d !in shown || d in grids) continue
                 val n = d.node
                 val password = n.isPassword

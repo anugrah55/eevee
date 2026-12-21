@@ -34,10 +34,17 @@ object LocalPlanner {
         val t = tidy(task).lowercase()
         return when {
             Regex("""^(where (?:do|can|is|are|would|should)|how (?:do|can|would|should) (?:i|you|we)|show me (?:where|how)|which (?:button|setting)|point (?:to|at))\b.*""").matches(t) -> Mode.Guide
-            Regex("""^(what(?:'s| is| does)? (?:on|this|is on|the|here|it)\b.*|(?:summari[sz]e|sum up|explain|describe|read|translate)\b.*|what am i looking at.*|tldr)$""").matches(t) &&
+            Regex("""^(what(?:'s| is| does)? (?:on (?:my|the|this) (?:screen|page|phone)|this|is on|here|it)\b.*|(?:summari[sz]e|sum up|describe|read)\b.*|(?:explain|translate) (?:this|it|that|the (?:page|screen|message|text))\b.*|what am i looking at.*|tldr)$""").matches(t) &&
                 !Regex("""\b(open|go to|then)\b""").containsMatchIn(t) -> Mode.Read
             else -> Mode.Act
         }
+    }
+
+    /** True for a plain question, such as "which Wi-Fi am I on?". A request in the form of a question does not count. */
+    fun asks(task: String): Boolean {
+        val t = tidy(task).lowercase()
+        return Regex("""^(what|what's|which|who|whose|when|why|how (?:much|many|long|old|far|big|fast|full)|is|are|am|do(?! not)|does|did|has|have|was|were|will)\b.*""").matches(t) &&
+            !Regex("""\b(turn|switch|set|enable|disable|change|make|put|start|play|send|call|open and)\b""").containsMatchIn(t)
     }
 
     fun plan(task: String): Plan? {

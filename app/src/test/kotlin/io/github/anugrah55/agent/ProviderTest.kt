@@ -81,6 +81,27 @@ class ProviderTest {
         assertTrue((System.nanoTime() - t) / 1_000_000 < 500)
     }
 
+    /** Uses the real clock, because it has to see the wait end. */
+    private fun live(p: Provider) = Router({ listOf(p) }, Quota({ "" }, { }), ChatClient())
+
+    @Test fun `a model that is full for a moment is asked again`() = runBlocking {
+        server.enqueue(MockResponse.Builder().code(429).addHeader("retry-after", "0.4").build())
+        server.enqueue(say("hi").build())
+        val waits = ArrayList<Int>()
+        val heard = StringBuilder()
+        live(provider("p", Model("only", limits = Limits(perMinute = 10)))).ask(ask, Need(), { waits += it }) { heard.append(it) }
+        assertEquals("hi", heard.toString())
+        assertTrue("the owner sees that it waits", waits.isNotEmpty())
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun `a broken model is not asked twice`() = runBlocking {
+        server.enqueue(MockResponse.Builder().code(500).body("oops").build())
+        val error = runCatching { live(provider("p", Model("only"))).ask(ask, Need()) { } }.exceptionOrNull() as ChatError
+        assertEquals(500, error.status)
+        assertEquals(1, server.requestCount)
+    }
+
     @Test fun `images only go to models that accept them`() {
         val r = router(provider("one", Model("text"), Model("eyes", vision = true)))
         assertEquals(listOf("eyes"), r.routes(Need(vision = true), 10).map { it.model.id })

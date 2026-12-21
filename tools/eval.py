@@ -97,7 +97,8 @@ UNSEEN = [
     (27, "Find a petrol pump near me on Google Maps", home, saw(r"com\.google\.android\.apps\.maps", "petrol|fuel")),
     (28, "Where can I change my ringtone?", home, lambda r, s: r["ok"] and "ringtone" in r["pointed"].lower()),
     (29, "Make the text on my screen bigger", *changes("system", "font_scale", lambda a, b: float(b) > float(a))),
-    (30, "Make the screen stay on for 10 minutes before it turns off", *changes("system", "screen_off_timeout", lambda a, b: b == "600000")),
+    # Task 30 asked for 10 minutes, which this phone already had, so doing nothing passed. It is replaced by 34.
+    (34, "Make the screen turn off after 5 minutes", *changes("system", "screen_off_timeout", lambda a, b: b == "300000")),
     (31, "What's the weather in Delhi today?", home, said(r"\d+\s*°|degrees")),
     (32, "Translate good morning to Japanese", home, said("おはよう|ohay")),
     (33, "Which Wi-Fi network am I connected to?", home, said(r"\boff\b|not connected|no network|n.t connected")),

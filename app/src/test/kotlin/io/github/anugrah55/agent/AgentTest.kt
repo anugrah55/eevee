@@ -197,6 +197,26 @@ class AgentTest {
         assertTrue(result.ok)
     }
 
+    @Test fun `a question never flips a switch`() = runBlocking {
+        val wifi = Screen("com.android.settings", "Settings", "", size, listOf(row(1, "Wi-Fi · Off", false), el(2, "switch", "Off").copy(checkable = true)))
+        model("""{"a":"tap","id":2,"name":"Off"}""")
+        model("""{"a":"done","text":"Wi-Fi is off, so you are not connected to a network."}""")
+        val phone = Phone(wifi)
+        val result = agent(phone, Person()).run("Which Wi-Fi network am I connected to?")
+        assertTrue(phone.did.none { it is Act.Tap })
+        assertTrue("only asked a question" in asked[1])
+        assertEquals("Wi-Fi is off, so you are not connected to a network.", result.text)
+    }
+
+    @Test fun `an answer the screen does not show is sent back once`() = runBlocking {
+        model("""{"a":"tap","id":1,"name":"="}""" + "\n" + """{"a":"done","text":"The answer is 133."}""")
+        model("""{"a":"done","text":"The answer is 133."}""")
+        val phone = Phone(screen("com.calc", el(1, "button", "= · Calculation"), el(2, "text", "1147")))
+        agent(phone, Person()).run("Divide 1729 by 13 in the calculator")
+        assertTrue("133" in asked[1] && "does not show" in asked[1])
+        assertEquals(2, asked.size)
+    }
+
     private fun row(id: Int, label: String, on: Boolean) = el(id, "item", label).copy(checkable = true, checked = on, pkg = "com.android.settings")
 
     @Test fun `plain settings need no model`() = runBlocking {

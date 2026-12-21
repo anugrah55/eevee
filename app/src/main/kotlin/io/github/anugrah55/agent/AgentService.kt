@@ -22,7 +22,7 @@ class AgentService : AccessibilityService() {
     val hands by lazy { Hands(this) }
     val shortcuts by lazy { Shortcuts(this) }
     val quota by lazy { Quota({ store.plain("quota") }, { store.putPlain("quota", it) }) }
-    val router by lazy { Router({ Catalog.merge(store.secret("providers")) }, quota, ChatClient()) }
+    val router by lazy { Router({ Catalog.merge(store.secret("providers")) }, quota, ChatClient(), log = DebugHooks::log) }
     val memory by lazy { Memory({ store.secret("tasks") }, { store.putSecret("tasks", it) }, { store.prefs.value.rememberTasks }) }
     val history by lazy { History(store) }
     val session by lazy { Session(this) }

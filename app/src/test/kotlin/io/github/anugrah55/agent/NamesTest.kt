@@ -1,0 +1,60 @@
+package io.github.anugrah55.agent
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NamesTest {
+    private fun el(id: Int, role: String, label: String, y: Int = id * 100) = Element(id, role, label, Box(0, y, 1000, y + 90), clickable = role != "text")
+    private fun screen(vararg e: Element) = Screen("com.app", "App", "", Box(0, 0, 1080, 2340), e.toList())
+    private val keys = screen(el(1, "button", "7"), el(2, "button", "1"), el(3, "button", "÷ · Division"), el(4, "button", ""), el(5, "text", "1729"))
+
+    @Test fun `the right name and number pass`() {
+        assertEquals(Act.Tap(2), Names.settle(Act.Tap(2, "1"), keys))
+        assertEquals(Act.Tap(3), Names.settle(Act.Tap(3, "÷"), keys))
+        assertEquals(Act.Tap(3), Names.settle(Act.Tap(3, "Division"), keys))
+        assertEquals("no name given", Act.Tap(1), Names.settle(Act.Tap(1), keys))
+    }
+
+    @Test fun `the name wins over a wrong number`() {
+        assertEquals(Act.Tap(2), Names.settle(Act.Tap(1, "1"), keys))
+        assertEquals("a name where the number belongs", Act.Tap(3), Names.settle(Act.Tap(0, "÷"), keys))
+    }
+
+    @Test fun `a name that is nowhere is refused`() {
+        assertNull(Names.settle(Act.Tap(1, "9"), keys))
+        assertNull(Names.settle(Act.Tap(99, "Send"), keys))
+    }
+
+    @Test fun `icons without a label can be called anything`() = assertEquals(Act.Tap(4), Names.settle(Act.Tap(4, "Search icon"), keys))
+
+    @Test fun `two different controls with one name are not guessed between`() {
+        val shop = screen(el(1, "text", "Milk"), el(2, "button", "Add"), el(3, "text", "Bread"), el(4, "button", "Add"))
+        assertNull(Names.settle(Act.Tap(1, "Add"), shop))
+        assertEquals(Act.Tap(4), Names.settle(Act.Tap(4, "Add"), shop))
+    }
+
+    @Test fun `a row and its own switch are one thing`() {
+        val row = el(1, "item", "Bluetooth")
+        val inside = Element(2, "switch", "Bluetooth", Box(800, 120, 900, 170), clickable = true)
+        assertEquals(Act.Tap(1), Names.settle(Act.Tap(7, "Bluetooth"), screen(row, inside)))
+    }
+
+    @Test fun `numbers nobody has seen are found`() {
+        assertEquals(listOf("133"), Names.unseen("1729 ÷ 13 = 133.", "1147÷1 = 1,147\ndivide 1729 by 13"))
+        assertEquals(emptyList<String>(), Names.unseen("You have 1,234 points.", "1234"))
+        assertEquals(emptyList<String>(), Names.unseen("It is set to 6:30 AM.", "Alarm 6:30 AM"))
+    }
+
+    @Test fun `questions are told apart from requests`() {
+        for (q in listOf("Which Wi-Fi network am I connected to?", "Is Bluetooth on?", "How much battery do I have left?", "What's the weather in Delhi today?")) assertTrue(q, LocalPlanner.asks(q))
+        for (r in listOf("Can you turn on Wi-Fi?", "Is Wi-Fi off? Then turn it on", "Turn on Bluetooth", "Do not disturb on", "Open YouTube")) assertFalse(r, LocalPlanner.asks(r))
+    }
+
+    @Test fun `only questions about the screen are answered from it alone`() {
+        for (q in listOf("What's on my screen?", "What is this?", "Summarise this page", "Translate this")) assertEquals(q, Mode.Read, LocalPlanner.mode(q))
+        for (q in listOf("What's the weather in Delhi today?", "Translate good morning to Japanese", "What's the capital of Peru?")) assertEquals(q, Mode.Act, LocalPlanner.mode(q))
+    }
+}

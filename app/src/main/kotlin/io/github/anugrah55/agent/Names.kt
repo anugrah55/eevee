@@ -1,0 +1,38 @@
+package io.github.anugrah55.agent
+
+/** Checks a tap against the name the model gave for it. Models often know the right name but copy the wrong number. */
+object Names {
+    private fun parts(e: Element) = (e.label.split(" · ") + e.label).map(String::trim).filter(String::isNotEmpty)
+    private fun exactly(e: Element, name: String) = parts(e).any { it.equals(name, ignoreCase = true) }
+
+    private fun fits(e: Element, name: String): Boolean {
+        if (exactly(e, name)) return true
+        val a = Match.fold(name)
+        val b = Match.fold(e.label)
+        // Short names such as "1" sit inside far too many labels to count as a match.
+        return a.length >= 3 && b.length >= 3 && (a in b || b in a)
+    }
+
+    /** The same action on the control that was meant, or null when the number and the name cannot be brought together. */
+    fun settle(act: Act, screen: Screen): Act? {
+        val (id, name) = when (act) { is Act.Tap -> act.id to act.name; is Act.LongPress -> act.id to act.name; else -> return act }
+        fun on(id: Int) = if (act is Act.Tap) Act.Tap(id) else Act.LongPress(id)
+        val e = screen.find(id)
+        if (name.isBlank()) return on(id)
+        if (e != null && fits(e, name)) return on(id)
+        val exact = screen.elements.filter { it.role != "text" && exactly(it, name) }
+        // A row and the switch inside it carry one name and mean the same thing.
+        val first = exact.firstOrNull()
+        if (first != null && exact.all { it === first || it.box.clip(first.box) == it.box }) return on(first.id)
+        // An icon has no label of its own, so the name is only the model's word for it.
+        return if (e != null && e.label.isBlank()) on(id) else null
+    }
+
+    private val number = Regex("""\d+(?:[.,:]\d+)*""")
+
+    /** Numbers in an answer that nothing on the phone has shown. */
+    fun unseen(answer: String, seen: String): List<String> {
+        val plain = seen.replace(",", "")
+        return number.findAll(answer).map { it.value.trimEnd('.', ',', ':') }.filter { it !in seen && it.replace(",", "") !in plain }.distinct().toList()
+    }
+}

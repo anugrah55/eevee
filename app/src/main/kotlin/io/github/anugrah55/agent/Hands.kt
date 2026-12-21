@@ -214,7 +214,7 @@ class Hands(private val service: AgentService) {
                 }
             }
         }
-        return Outcome(false, "“$text” is nowhere in this list, from top to bottom. Android may be hiding it from you. Do not use another control in its place")
+        return Outcome(false, "“$text” is nowhere in this list, from top to bottom. If this is the right page, Android is hiding it from you. Do not use another control in its place")
     }
 
     suspend fun swipe(live: LiveScreen, a: Act.Swipe): Outcome {

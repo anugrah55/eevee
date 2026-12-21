@@ -80,7 +80,10 @@ class Shortcuts(private val service: AgentService) {
         }
         val action = PAGES[act.page] ?: PAGES.entries.firstOrNull { Match.score(act.page, it.key) >= 70 }?.value
             ?: return start(Intent(Settings.ACTION_SETTINGS).addFlags(FRESH), "opened the main settings page, there is no direct link to ${act.page}")
-        return start(Intent(action).addFlags(FRESH), "opened ${act.page} settings")
+        val page = Intent(action).addFlags(FRESH)
+        // Other apps can claim the same page, and then Android asks which one to use.
+        val own = Intent(page).setPackage("com.android.settings")
+        return start(if (own.resolveActivity(service.packageManager) != null) own else page, "opened ${act.page} settings")
     }
 
     private suspend fun alarm(act: Act.SetAlarm): Outcome {

@@ -8,7 +8,13 @@ data class Need(val vision: Boolean = false, val careful: Boolean = false)
 class Route(val provider: Provider, val model: Model)
 
 /** Picks the fastest free model that still has room, and moves on when one refuses. */
-class Router(private val providers: () -> List<Provider>, val quota: Quota, private val client: ChatClient) {
+class Router(
+    private val providers: () -> List<Provider>,
+    val quota: Quota,
+    private val client: ChatClient,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val log: (String) -> Unit = {},
+) {
 
     /** Models worth trying, best first. */
     fun routes(need: Need, tokens: Int, inMs: Long = 0): List<Route> {
@@ -26,35 +32,37 @@ class Router(private val providers: () -> List<Provider>, val quota: Quota, priv
      */
     suspend fun ask(ask: Ask, need: Need, onWait: (Int) -> Unit = {}, onText: suspend (String) -> Unit): Reply {
         val tokens = estimate(ask)
-        var routes = routes(need, tokens)
-        // Free limits refill by the second, so a short wait is better than giving up.
-        if (routes.isEmpty() && routes(need, tokens, inMs = PATIENCE_MS).isNotEmpty()) {
-            for (left in (PATIENCE_MS / 500).toInt() downTo 1) {
-                onWait((left + 1) / 2)
-                delay(500)
-                routes = routes(need, tokens)
-                if (routes.isNotEmpty()) break
-            }
-        }
-        if (routes.isEmpty()) throw ChatError(429, if (hasKey) "Your free limits are used up for now. They refill over time" else "Add a free AI key first")
+        val end = clock() + PATIENCE_MS
+        val broken = HashSet<Pair<String, String>>()
         var last: ChatError? = null
-        for (route in routes) {
-            var spoke = false
-            quota.sent(route.provider, route.model, tokens)
-            try {
-                val reply = client.stream(route.provider, route.model, ask, onHeaders = { quota.answered(route.provider, route.model, null, it) }) {
-                    spoke = true
-                    onText(it)
+        while (true) {
+            for (route in routes(need, tokens)) {
+                val name = route.provider.id to route.model.id
+                if (name in broken) continue
+                var spoke = false
+                quota.sent(route.provider, route.model, tokens)
+                try {
+                    val reply = client.stream(route.provider, route.model, ask, onHeaders = { quota.answered(route.provider, route.model, null, it) }) {
+                        spoke = true
+                        onText(it)
+                    }
+                    reply.tokens?.let { quota.answered(route.provider, route.model, it) { null } }
+                    return reply
+                } catch (e: ChatError) {
+                    log("${route.model.id} refused: ${e.message}")
+                    // A full model is worth another try in a moment. A broken one is not.
+                    if (e.rateLimited) quota.refused(route.provider, route.model, e.retryAfter) else broken += name
+                    if (spoke) throw e
+                    last = e
                 }
-                reply.tokens?.let { quota.answered(route.provider, route.model, it) { null } }
-                return reply
-            } catch (e: ChatError) {
-                if (e.rateLimited) quota.refused(route.provider, route.model, e.retryAfter)
-                if (spoke) throw e
-                last = e
             }
+            // Free limits refill by the second, so a short wait is better than giving up.
+            val left = end - clock()
+            if (left <= 0 || routes(need, tokens, inMs = left).none { (it.provider.id to it.model.id) !in broken }) break
+            onWait(((left + 999) / 1000).toInt())
+            delay(500)
         }
-        throw last!!
+        throw last?.takeIf { !it.rateLimited } ?: ChatError(429, if (hasKey) "Your free limits are used up for now. They refill over time" else "Add a free AI key first")
     }
 
     suspend fun warm() {

@@ -112,7 +112,7 @@ class ChatClient(
             402 -> "${p.name} wants payment for that model"
             404 -> "${p.name} no longer offers that model"
             413 -> "the screen was too long for ${p.name}"
-            429 -> "${p.name}'s free limit is used up for now"
+            429 -> "${p.name}'s free limit is used up for now" + Regex("""(tokens|requests) per (minute|day)""").find(said)?.let { " (${it.value})" }.orEmpty()
             else -> "${p.name} failed (${r.code}) $said".trim()
         }
         return ChatError(r.code, message, r.header("retry-after")?.toDoubleOrNull())

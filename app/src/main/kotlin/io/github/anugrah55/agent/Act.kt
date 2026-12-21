@@ -6,9 +6,10 @@ enum class Dir { Up, Down, Left, Right }
 
 /** Everything the agent can do. The model asks for one of these as a line of JSON. */
 sealed interface Act {
-    data class Tap(val id: Int) : Act
+    /** [name] is what the model calls the control, and is checked against the number. */
+    data class Tap(val id: Int, val name: String = "") : Act
     data class TapXY(val x: Int, val y: Int) : Act
-    data class LongPress(val id: Int) : Act
+    data class LongPress(val id: Int, val name: String = "") : Act
     data class TypeText(val id: Int, val text: String) : Act
     data class Submit(val id: Int) : Act
     data class SetValue(val id: Int, val percent: Int) : Act
@@ -54,10 +55,12 @@ sealed interface Act {
             }
             fun str(vararg names: String): String? = names.firstNotNullOfOrNull { n -> (json.opt(n) as? String)?.trim()?.ifEmpty { null } }
             val id = int("id")
+            // Some models put the name where the number belongs.
+            val label = str("name", "label") ?: str("id")?.takeIf { it.toIntOrNull() == null }
             return when (str("a", "action")?.lowercase()) {
-                "tap", "click" -> id?.let(::Tap) ?: xy(int("x"), int("y"))
+                "tap", "click" -> if (id != null || label != null) Tap(id ?: 0, label.orEmpty()) else xy(int("x"), int("y"))
                 "tap_xy" -> xy(int("x"), int("y"))
-                "long_press" -> id?.let(::LongPress)
+                "long_press" -> if (id != null || label != null) LongPress(id ?: 0, label.orEmpty()) else null
                 "type" -> if (id != null && json.opt("text") is String) TypeText(id, json.getString("text")) else null
                 "submit" -> id?.let(::Submit)
                 "set", "set_value" -> int("value", "percent").let { v -> if (id != null && v != null && v in 0..100) SetValue(id, v) else null }
