@@ -4,7 +4,7 @@ package io.github.anugrah55.agent
 object Redact {
     private const val HIDDEN = "[hidden]"
     private val longNumber = Regex("""(?<![\d])(?:\d[ -]?){12,18}\d(?![\d])""")
-    private val code = Regex("""(?<![\d.,:/])\d(?:[ -]?\d){3,7}(?![\d.,:/])""")
+    private val code = Regex("""(?<!\d)(?<!\d[.,:/])\d(?:[ -]?\d){3,7}(?!\d|[.,:/]\d)""")
     private val codeWords = Regex(
         """\b(otp|one[- ]?time|verification code|security code|passcode|cvv|cvc|upi pin|mpin|login code|2fa)\b""",
         RegexOption.IGNORE_CASE,
