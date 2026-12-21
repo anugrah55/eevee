@@ -249,6 +249,15 @@ fun SettingsPage(go: (Page) -> Unit) {
         if (service?.voice?.onDevice == true) Body("Your speech is turned into text on this phone.")
         else Toggle("Allow online speech", "This phone has no offline speech. Online speech may send your voice to Google or Samsung", p.allowOnlineSpeech) { on -> store.update { it.copy(allowOnlineSpeech = on) } }
     }
-    Card { Line("Setup", "Access, keys and permissions", onClick = { go(Page.Setup) }) }
+    Card {
+        Line("Make Eevee your assistant", "Then the assistant gesture starts it from any app. Choose Eevee under Digital assistant app", onClick = { context.openSettings(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS) })
+        if (android.os.Build.VERSION.SDK_INT >= 33) Line("Add a Quick Settings tile", "Starts Eevee from the notification shade", onClick = {
+            context.getSystemService(android.app.StatusBarManager::class.java).requestAddTileService(
+                android.content.ComponentName(context, StartTile::class.java), context.getString(R.string.app_name),
+                android.graphics.drawable.Icon.createWithResource(context, R.drawable.ic_eyes_small), context.mainExecutor,
+            ) {}
+        })
+        Line("Setup", "Access, keys and permissions", onClick = { go(Page.Setup) })
+    }
     Text("Eevee ${BuildConfig.VERSION_NAME}", style = Type.Small, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

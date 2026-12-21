@@ -3,6 +3,10 @@
     <style name="Theme.Eevee" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/paper</item>
     </style>
+    <style name="Theme.Eevee.Clear" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
     <color name="paper">#F4F6F8</color>
     <color name="ink">#15233B</color>
     <color name="marigold">#FFB020</color>

@@ -72,6 +72,7 @@ class AgentService : AccessibilityService() {
             hands.onTouch = o::touched
             hands.clearWay = o::clearWay
         }
+        shortcuts.askForContacts = { ContactsActivity.ask(this) }
         speaker.prepare()
         voice.chooseLanguage()
         scope.launch(Dispatchers.Default) { shortcuts.refreshApps() }
@@ -86,6 +87,9 @@ class AgentService : AccessibilityService() {
         if (session.running) return
         if (store.prefs.value.preferVoice && has(android.Manifest.permission.RECORD_AUDIO)) listen() else session.type()
     }
+
+    /** Waits for the app underneath to be in front again before reading the screen. */
+    fun beginSoon() { scope.launch { delay(150); begin() } }
 
     fun listen() {
         speaker.hush()
