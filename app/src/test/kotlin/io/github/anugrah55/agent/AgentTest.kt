@@ -407,7 +407,7 @@ class AgentTest {
     @Test fun `guidance points and never touches`() = runBlocking {
         model("""{"a":"tap","id":1}""")
         model("""{"a":"highlight","id":1,"note":"tap here to turn it off"}""")
-        val phone = Phone(screen("com.app", el(1, "switch", "Allow notifications"), el(2, "item", "Other")))
+        val phone = Phone(screen("com.app", el(1, "switch", "Allow notifications").copy(checkable = true, checked = true), el(2, "item", "Other")))
         val person = Person()
         val result = agent(phone, person).run("Where do I turn off notifications?")
         assertEquals(emptyList<Act>(), phone.did)
