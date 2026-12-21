@@ -79,11 +79,13 @@ class DebugReceiver : BroadcastReceiver() {
                 val live = service.look()
                 val events = service.eventCount
                 val start = SystemClock.elapsedRealtime()
+                DebugHooks.watch = true
                 val outcome = service.perform(act, live)
                 val acted = SystemClock.elapsedRealtime()
-                Settle.after(service, act, events)
+                val end = Settle.after(service, act, events, live.screen.fingerprint)
                 val settled = SystemClock.elapsedRealtime()
-                Log.i("EeveeAct", "$act -> ok=${outcome.ok} verified=${outcome.verified} note='${outcome.note}' act=${acted - start}ms settle=${settled - acted}ms")
+                DebugHooks.watch = false
+                Log.i("EeveeAct", "$act -> ok=${outcome.ok} verified=${outcome.verified} note='${outcome.note}' act=${acted - start}ms settle=${settled - acted}ms -> ${end.screen.elements.size} elements, ${end.screen.elements.take(4).map { it.label }}")
             }
         }
     }

@@ -115,18 +115,26 @@ class Hands(private val service: AgentService) {
             AccessibilityAction.ACTION_SET_PROGRESS.id,
             Bundle().apply { putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, target) },
         )
-        repeat(8) {
-            delay(50)
-            node.refresh()
-            if (abs(now() - percent) <= 3) return Outcome(true, "now at ${now()}%", verified = true)
-        }
-        // Drag the thumb instead. The usable track is a little shorter than the control.
+        // Many sliders only save their value when a finger lifts, so the exact position set above is
+        // followed by a touch on the thumb. The usable track is a little shorter than the control.
         val inset = e.box.height / 2
         fun at(p: Int) = e.box.left + inset + (e.box.width - 2 * inset) * p.coerceIn(0, 100) / 100
-        drag(at(now()), e.box.centerY, at(percent), e.box.centerY, 280)
-        delay(250)
-        node.refresh()
-        return if (abs(now() - percent) <= 6) Outcome(true, "now at ${now()}%", verified = true) else Outcome(false, "the slider is at ${now()}%, not $percent%")
+        var aim = percent
+        repeat(3) {
+            delay(40)
+            touch(at(aim), e.box.centerY, TAP_MS)
+            delay(90)
+            node.refresh()
+            val off = percent - now()
+            if (abs(off) <= 1) return Outcome(true, "now at ${now()}%", verified = true)
+            aim += off
+        }
+        if (abs(now() - percent) > 4) {
+            drag(at(now()), e.box.centerY, at(percent), e.box.centerY, SWIPE_MS)
+            delay(200)
+            node.refresh()
+        }
+        return if (abs(now() - percent) <= 4) Outcome(true, "now at ${now()}%", verified = true) else Outcome(false, "the slider is at ${now()}%, not $percent%")
     }
 
     suspend fun scroll(live: LiveScreen, id: Int?, dir: Dir): Outcome {

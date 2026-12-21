@@ -8,6 +8,11 @@ import kotlinx.coroutines.launch
 
 /** Debug builds print the element list to logcat (tag EeveeScreen) whenever the screen settles. */
 object DebugHooks {
+    /** Turned on around single actions, to see what keeps the screen from settling. */
+    @Volatile var watch = false
+    fun event(e: android.view.accessibility.AccessibilityEvent) {
+        if (watch) Log.i("EeveeEvent", "${android.view.accessibility.AccessibilityEvent.eventTypeToString(e.eventType).removePrefix("TYPE_")} ${e.packageName} ${e.className?.toString()?.substringAfterLast('.')} changes=${e.contentChangeTypes} windows=${e.windowChanges}")
+    }
     fun log(line: String) { Log.i("EeveeRun", line) }
     private var pending: Job? = null
     private var last = 0

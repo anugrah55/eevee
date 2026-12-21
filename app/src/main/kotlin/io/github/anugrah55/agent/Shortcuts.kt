@@ -71,11 +71,11 @@ class Shortcuts(private val service: AgentService) {
             } else {
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.pkg}"))
             }
-            return start(intent, "opened ${act.page} settings for ${app.name}")
+            return start(intent.addFlags(FRESH), "opened ${act.page} settings for ${app.name}")
         }
         val action = PAGES[act.page] ?: PAGES.entries.firstOrNull { Match.score(act.page, it.key) >= 70 }?.value
-            ?: return start(Intent(Settings.ACTION_SETTINGS), "opened the main settings page, there is no direct link to ${act.page}")
-        return start(Intent(action), "opened ${act.page} settings")
+            ?: return start(Intent(Settings.ACTION_SETTINGS).addFlags(FRESH), "opened the main settings page, there is no direct link to ${act.page}")
+        return start(Intent(action).addFlags(FRESH), "opened ${act.page} settings")
     }
 
     private suspend fun alarm(act: Act.SetAlarm): Outcome {
@@ -149,6 +149,9 @@ class Shortcuts(private val service: AgentService) {
     }.getOrElse { Outcome(false, "this phone has no app for that") }
 
     companion object {
+        // Without this, Settings shows the page it was left on for a moment, and that page gets read.
+        private const val FRESH = Intent.FLAG_ACTIVITY_CLEAR_TASK
+
         val PAGES = mapOf(
             "main" to Settings.ACTION_SETTINGS,
             "display" to Settings.ACTION_DISPLAY_SETTINGS,

@@ -125,6 +125,7 @@ class AgentService : AccessibilityService() {
         if (pkg == packageName) return
         lastEventAt = SystemClock.uptimeMillis()
         eventCount++
+        DebugHooks.event(event)
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val name = event.className?.toString().orEmpty()
             if (isActivity(pkg, name)) activity = name
