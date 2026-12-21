@@ -23,7 +23,13 @@ class People(private val context: Context) {
     /** Remembers which person the owner means by [who]. */
     fun remember(who: String, person: Person) = context.store.putSecret(PICKS, picks.put(who.lowercase().trim(), international(person.number)).toString())
 
-    fun find(wanted: String): Lookup {
+    /** Numbers WhatsApp has said it does not know. */
+    fun notOnWhatsApp(): Set<String> = context.store.secret(NO_WHATSAPP).split(' ').filter { it.isNotBlank() }.toSet()
+
+    fun addNotOnWhatsApp(person: Person) = context.store.putSecret(NO_WHATSAPP, (notOnWhatsApp() + international(person.number)).joinToString(" "))
+
+    /** [without] holds numbers that will not do. */
+    fun find(wanted: String, without: Set<String> = emptySet()): Lookup {
         val typed = wanted.filter { it.isDigit() || it == '+' }
         if (typed.count(Char::isDigit) >= 7 && wanted.none(Char::isLetter)) return Lookup.Found(Person(wanted, typed))
         if (!context.has(Manifest.permission.READ_CONTACTS)) return Lookup.NoPermission
@@ -35,7 +41,7 @@ class People(private val context: Context) {
                 val name = c.getString(0) ?: continue
                 val score = Match.score(wanted, name)
                 val number = c.getString(1) ?: c.getString(2) ?: continue
-                if (score > 0) all += (score * 10 + c.getInt(3)) to Person(name, number, Phone.getTypeLabel(context.resources, c.getInt(4), c.getString(5)).toString().lowercase())
+                if (score > 0 && (without.isEmpty() || international(number) !in without)) all += (score * 10 + c.getInt(3)) to Person(name, number, Phone.getTypeLabel(context.resources, c.getInt(4), c.getString(5)).toString().lowercase())
             }
         }
         val found = pick(all, ::international)
@@ -52,6 +58,7 @@ class People(private val context: Context) {
 
     companion object {
         const val PICKS = "people"
+        const val NO_WHATSAPP = "noWhatsApp"
 
         /** Only a clear winner counts. Anything close is left for the owner to choose. */
         fun pick(scored: List<Pair<Int, Person>>, key: (String) -> String): Lookup {

@@ -124,18 +124,40 @@ class Shortcuts(private val service: AgentService) {
         }
     }
 
-    private suspend fun whatsApp(act: Act.WhatsApp): Outcome = withPerson(act.contact) { p ->
-        val number = people.international(p.number).filter(Char::isDigit)
-        view("https://wa.me/$number?text=${Uri.encode(act.text)}", "com.whatsapp", "opened the WhatsApp chat with ${p.name} and filled in the message. It is not sent yet")
+    private suspend fun whatsApp(act: Act.WhatsApp): Outcome {
+        val without = people.notOnWhatsApp()
+        var person: Person? = null
+        val opened = withPerson(act.contact, without) { p ->
+            person = p
+            view("https://wa.me/${digits(p)}?text=${Uri.encode(act.text)}", "com.whatsapp", "opened the WhatsApp chat with ${p.name} and filled in the message. It is not sent yet")
+        }
+        val p = person ?: return if (without.isEmpty() || opened.choice != null) opened else opened.copy(note = "${opened.note}, or their number is not on WhatsApp")
+        if (!opened.ok) return opened
+        repeat(25) {
+            delay(120)
+            val shown = service.look().screen
+            if (!shown.pkg.startsWith("com.whatsapp")) return@repeat
+            if (shown.elements.any { it.editable && it.value.isNotBlank() }) return opened
+            // WhatsApp names the number in a dialog when nobody has registered it, in whatever language.
+            if (shown.elements.size < 6 && shown.elements.any { it.role == "text" && it.label.filter(Char::isDigit).endsWith(digits(p).takeLast(8)) }) {
+                service.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                people.addNotOnWhatsApp(p)
+                DebugHooks.log("a number ending ${digits(p).takeLast(2)} is not on WhatsApp")
+                return if (people.find(act.contact, people.notOnWhatsApp()) is Lookup.NotFound) Outcome(false, "${p.name}'s number is not on WhatsApp. Tell the owner and stop") else whatsApp(act)
+            }
+        }
+        return Outcome(false, "WhatsApp did not open the chat with ${p.name}")
     }
+
+    private fun digits(p: Person) = people.international(p.number).filter(Char::isDigit)
 
     private suspend fun dial(who: String): Outcome = withPerson(who) { p ->
         start(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", p.number, null)), "the dialer shows ${p.name}. Nobody has been called yet")
     }
 
-    private suspend fun withPerson(who: String, use: (Person) -> Outcome): Outcome {
-        var found = people.find(who)
-        if (found is Lookup.NoPermission && askForContacts()) found = people.find(who)
+    private suspend fun withPerson(who: String, without: Set<String> = emptySet(), use: (Person) -> Outcome): Outcome {
+        var found = people.find(who, without)
+        if (found is Lookup.NoPermission && askForContacts()) found = people.find(who, without)
         return when (found) {
             is Lookup.Found -> use(found.person)
             is Lookup.Several -> Outcome(false, "several contacts match \"$who\"", choice = Choice(

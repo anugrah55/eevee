@@ -39,7 +39,22 @@ class GateTest {
             el("item", "Mummy", id = 2, top = 100), el("field", "Message", id = 3, top = 2100).copy(value = "running 10 min late"),
         )!!
         assertEquals("Send", g.button)
-        assertEquals(listOf("App: App", "Screen: Mummy", "Text: running 10 min late"), g.details)
+        assertEquals(listOf("App: App", "To: Mummy", "Text: running 10 min late"), g.details)
+    }
+
+    @Test fun `a message under the title bar is never shown as the recipient`() {
+        // The bubble starts inside the bar and is much larger than the name, as in a real chat.
+        val bubble = Element(2, "item", "Reached home · 8:08 AM · Read", Box(0, 150, 900, 600), clickable = true)
+        val name = Element(3, "item", "Mummy", Box(270, 97, 695, 230), viewId = "conversation_contact", clickable = true)
+        val field = Element(4, "field", "Message", Box(150, 1800, 900, 1900), value = "hi", editable = true)
+        val g = tap(el("button", "Send", "send", top = 1800), "com.whatsapp", bubble, name, field)!!
+        assertEquals("To: Mummy", g.details[1])
+        val unnamed = tap(el("button", "Send", "send", top = 1800), "com.whatsapp", bubble, field)!!
+        assertEquals("To: I cannot tell, so check the screen", unnamed.details[1])
+    }
+
+    @Test fun `offers that start a paid trial are gated`() {
+        assertEquals("Buy", tap(el("button", "Claim 2 month offer"))?.button)
     }
 
     @Test fun `enter sends in chats but searches in search boxes`() {

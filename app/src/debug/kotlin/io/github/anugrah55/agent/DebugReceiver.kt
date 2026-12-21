@@ -73,12 +73,38 @@ class DebugReceiver : BroadcastReceiver() {
                 Log.i("EeveeAct", "key for $id saved, usable=${list.filter { it.usable }.map { it.id }}")
             }
             "eevee.RUN" -> run(service, intent)
+            // Plays a recording into the recogniser at the speed it was spoken, so speech can be timed without a voice.
+            "eevee.SAY" -> {
+                val file = java.io.File(service.filesDir, "say.pcm")
+                val pipe = android.os.ParcelFileDescriptor.createPipe()
+                service.session.listen {
+                    putExtra(android.speech.RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe[0])
+                    putExtra(android.speech.RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+                    putExtra(android.speech.RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, android.media.AudioFormat.ENCODING_PCM_16BIT)
+                    putExtra(android.speech.RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, 16000)
+                }
+                Thread {
+                    runCatching {
+                        android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]).use { out ->
+                            val sound = file.readBytes()
+                            var at = 0
+                            while (at < sound.size) { val n = minOf(3200, sound.size - at); out.write(sound, at, n); at += n; Thread.sleep(100) }
+                            Log.i("EeveeRun", "recording ended")
+                            val silence = ByteArray(3200)
+                            repeat(40) { out.write(silence); Thread.sleep(100) }
+                        }
+                    }
+                }.start()
+            }
             "eevee.UI" -> when (intent.getStringExtra("do")) {
                 "begin" -> service.begin()
                 "type" -> service.session.type()
                 "stop" -> service.stopEverything("adb")
                 "yes" -> service.session.answer(true)
                 "no" -> service.session.answer(false)
+                "pick" -> service.session.answer(intent.getIntExtra("i", 0))
+                "forget_people" -> { service.store.putSecret(People.PICKS, ""); service.store.putSecret(People.NO_WHATSAPP, "") }
+                "state" -> Log.i("EeveeAct", "ui=${service.session.ui.value::class.simpleName} running=${service.session.running}")
                 "tell" -> service.session.tell(intent.getStringExtra("text").orEmpty())
                 "pause" -> service.session.pause()
                 "resume" -> service.session.resume()

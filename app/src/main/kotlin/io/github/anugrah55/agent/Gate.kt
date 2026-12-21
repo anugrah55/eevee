@@ -16,7 +16,7 @@ object Gate {
         Risk("Send", "send|send now|reply|reply all|forward|भेजें|भेजो"),
         Risk("Post", "post|publish|tweet|repost|comment|add to story|your story|go live|submit|पोस्ट"),
         Risk("Pay", "pay|pay now|payment|proceed to pay|transfer|send money|donate|top up|recharge|withdraw|भुगतान"),
-        Risk("Buy", "buy|buy now|purchase|place (?:your )?order|order now|checkout|check out|proceed to checkout|book now|confirm booking|subscribe|start trial|swipe to pay|1-tap buy|खरीदें"),
+        Risk("Buy", "buy|buy now|purchase|place (?:your )?order|order now|checkout|check out|proceed to checkout|book now|confirm booking|subscribe|start (?:free )?trial|claim|redeem|claim .{1,20} offer|upgrade|swipe to pay|1-tap buy|खरीदें"),
         Risk("Delete", "delete|delete all|remove|erase|discard|clear|clear all|clear data|empty (?:trash|bin)|move to (?:trash|bin)|unsend|reset|factory reset|format|हटाएं|मिटाएं"),
         Risk("Call", "call|voice call|video call|start call|place call|join call|कॉल"),
         Risk("Install", "install|update all|get app|इंस्टॉल"),
@@ -122,16 +122,25 @@ object Gate {
         return screen.elements.filter { px in it.box.left..it.box.right && py in it.box.top..it.box.bottom && it.role != "list" }.minByOrNull { it.box.area }
     }
 
+    private val titleId = Regex("""title|subject|header|toolbar|action_bar|contact_name|conversation_contact|chat_name|recipient""", RegexOption.IGNORE_CASE)
+
+    /** The name in the title bar. It must lie wholly inside the bar, so that a message scrolled under it is never taken for a name. */
+    private fun heading(screen: Screen): String? {
+        val bar = screen.elements.filter { it.label.isNotBlank() && it.role != "field" && it.role != "list" && !isNavigation(it) && it.box.bottom <= screen.size.top + screen.size.height * 13 / 100 }
+        val named = bar.filter { titleId.containsMatchIn(it.viewId) }
+        return (named.ifEmpty { bar.filter { it.role == "text" || it.role == "item" } }).minByOrNull { it.box.top * 10 + it.box.left }?.label?.substringBefore(" · ")
+    }
+
     /** Spells out what is about to leave the phone: the app, who it is for, and any text typed. */
     private fun gated(title: String, screen: Screen, button: String): Gated {
         val typed = screen.elements.filter { it.editable && it.value.isNotBlank() && it.value != it.label }.take(3)
-        val heading = screen.elements.filter { it.box.top < screen.size.height / 7 && it.label.isNotBlank() && it.role in setOf("text", "item", "button") && !isNavigation(it) }
-            .maxByOrNull { it.box.area }?.label
+        val heading = heading(screen)
+        val message = button == "Send" && screen.pkg in messaging
         return Gated(
-            title = title,
+            title = if (message) "Send this message?" else title,
             details = buildList {
                 add("App: ${screen.appName.ifBlank { screen.pkg }}")
-                if (heading != null) add("Screen: ${heading.take(80)}")
+                if (heading != null) add("${if (message) "To" else "Screen"}: ${heading.take(80)}") else if (message) add("To: I cannot tell, so check the screen")
                 typed.forEach { add("Text: ${it.value}") }
             },
             button = button,

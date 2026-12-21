@@ -111,7 +111,7 @@ class Session(private val service: AgentService) : Owner {
     private var spoken = false
 
     /** Hears a task and starts it the moment the words are final. */
-    fun listen() {
+    fun listen(audio: android.content.Intent.() -> Unit = {}) {
         if (running) return
         _ui.value = Ui.Listening()
         service.scope.launch(Dispatchers.IO) { router.warm() }
@@ -124,9 +124,10 @@ class Session(private val service: AgentService) : Owner {
                 val app = if (opened) null else LocalPlanner.early(text)?.takeIf(service.shortcuts::isApp)
                 if (app != null) { opened = true; DebugHooks.log("early start: $app at “$text”"); service.scope.launch(Dispatchers.Default) { service.perform(Act.OpenApp(app), service.look()) } }
             }
-            override fun finished(text: String, quietAt: Long) { spoken = true; submit(text, quietAt) }
+            override fun ended(soFar: String, quietAt: Long) { DebugHooks.log("speech ended “$soFar”, quiet for ${SystemClock.uptimeMillis() - quietAt}ms") }
+            override fun finished(text: String, quietAt: Long) { DebugHooks.log("heard “$text”, ${SystemClock.uptimeMillis() - quietAt}ms after the last sound"); spoken = true; submit(text, quietAt) }
             override fun failed(message: String) { _ui.value = Ui.Result(false, message) }
-        })
+        }, audio)
     }
 
     /** After an answer to a spoken task, listens a little longer for the next one. */
