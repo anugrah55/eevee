@@ -31,7 +31,7 @@ class Eyes(private val service: AccessibilityService) {
             .filter { (_, root) -> root.packageName?.toString() != service.packageName }
 
         // The app the user is in, rather than a shade or a bubble that floats over it.
-        val main = roots.firstOrNull { (w, _) -> w.isActive } ?: roots.firstOrNull()
+        val main = roots.firstOrNull { (w, _) -> w.isActive } ?: roots.firstOrNull { (w, _) -> w.type == AccessibilityWindowInfo.TYPE_APPLICATION } ?: roots.firstOrNull()
         val walk = Walk(size)
         roots.forEach { (_, root) -> walk.visit(root, null, 0) }
         return walk.finish(

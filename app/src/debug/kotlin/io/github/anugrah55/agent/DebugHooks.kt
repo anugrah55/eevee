@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 
 /** Debug builds print the element list to logcat (tag EeveeScreen) whenever the screen settles. */
 object DebugHooks {
+    fun log(line: String) { Log.i("EeveeRun", line) }
     private var pending: Job? = null
     private var last = 0
 

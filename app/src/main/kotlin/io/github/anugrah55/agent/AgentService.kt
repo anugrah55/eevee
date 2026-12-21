@@ -3,6 +3,7 @@ package io.github.anugrah55.agent
 import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +13,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /** The eyes and hands. Android runs it for as long as the user keeps the accessibility switch on. */
 class AgentService : AccessibilityService() {
@@ -19,6 +21,15 @@ class AgentService : AccessibilityService() {
     val eyes by lazy { Eyes(this) }
     val hands by lazy { Hands(this) }
     val shortcuts by lazy { Shortcuts(this) }
+    val quota by lazy { Quota({ store.plain("quota") }, { store.putPlain("quota", it) }) }
+    val router by lazy { Router({ Catalog.merge(store.secret("providers")) }, quota, ChatClient()) }
+    val memory by lazy { Memory({ store.secret("tasks") }, { store.putSecret("tasks", it) }, { store.prefs.value.rememberTasks }) }
+    val history by lazy { History(store) }
+    val session by lazy { Session(this) }
+    val voice by lazy { Voice(this) }
+    val speaker by lazy { Speaker(this) }
+    var overlay: Overlay? = null
+        private set
 
     /** When another app last changed something on screen, on the uptime clock. */
     @Volatile var lastEventAt = 0L
@@ -56,9 +67,53 @@ class AgentService : AccessibilityService() {
     }
 
     override fun onServiceConnected() {
+        overlay = Overlay(this).also { o ->
+            o.show()
+            hands.onTouch = o::touched
+            hands.clearWay = o::clearWay
+        }
+        speaker.prepare()
+        voice.chooseLanguage()
+        scope.launch(Dispatchers.Default) { shortcuts.refreshApps() }
         _live.value = this
         DebugHooks.connected(this)
     }
+
+    // ---- starting and stopping
+
+    /** The pill, the tile and the assistant gesture all end up here. */
+    fun begin() {
+        if (session.running) return
+        if (store.prefs.value.preferVoice && has(android.Manifest.permission.RECORD_AUDIO)) listen() else session.type()
+    }
+
+    fun listen() {
+        speaker.hush()
+        session.listen()
+    }
+
+    /** Halts everything: the run, the request in flight, the microphone and the voice. */
+    fun stopEverything(from: String) {
+        val at = SystemClock.elapsedRealtimeNanos()
+        val was = session.stop()
+        voice.cancel()
+        speaker.hush()
+        DebugHooks.log("stop from $from, running=$was, took ${(SystemClock.elapsedRealtimeNanos() - at) / 1000}us")
+    }
+
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) return false
+        if (event.action == KeyEvent.ACTION_DOWN && (session.running || voice.active)) {
+            swallowUp = true
+            stopEverything("volume down")
+            if (!session.running) session.dismissSoon()
+            return true
+        }
+        // The matching release belongs to the same press, so the volume must not move either.
+        return swallowUp.also { if (event.action == KeyEvent.ACTION_UP) swallowUp = false }
+    }
+
+    private var swallowUp = false
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val pkg = event.packageName?.toString() ?: return
@@ -86,6 +141,10 @@ class AgentService : AccessibilityService() {
 
     override fun onDestroy() {
         _live.value = null
+        session.stop()
+        voice.cancel()
+        speaker.close()
+        overlay?.close()
         scope.cancel()
         super.onDestroy()
     }

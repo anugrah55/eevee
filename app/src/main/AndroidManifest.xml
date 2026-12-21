@@ -85,5 +85,7 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/agent_service" />
         </service>
+
+        <receiver android:name=".StopReceiver" android:exported="false" />
     </application>
 </manifest>
