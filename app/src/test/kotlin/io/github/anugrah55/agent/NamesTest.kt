@@ -42,6 +42,15 @@ class NamesTest {
         assertEquals(Act.Tap(1), Names.settle(Act.Tap(7, "Bluetooth"), screen(row, inside)))
     }
 
+    @Test fun `finding by name forgives a letter but not a digit`() {
+        assertTrue(Names.sought("5 minutes", "5 minutes · Not checked"))
+        assertFalse(Names.sought("5 minutes", "2 minutes · Not checked"))
+        assertFalse("15 is not 5", Names.sought("5 minutes", "15 minutes"))
+        assertTrue(Names.sought("Screen timout", "Screen timeout · 10 minutes"))
+        assertFalse(Names.sought("Adaptive brightness", "Brightness"))
+        assertTrue(Names.sought("brightness", "Adaptive brightness"))
+    }
+
     @Test fun `numbers nobody has seen are found`() {
         assertEquals(listOf("133"), Names.unseen("1729 ÷ 13 = 133.", "1147÷1 = 1,147\ndivide 1729 by 13"))
         assertEquals(emptyList<String>(), Names.unseen("You have 1,234 points.", "1234"))

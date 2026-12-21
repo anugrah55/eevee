@@ -28,6 +28,15 @@ object Names {
         return if (e != null && e.label.isBlank()) on(id) else null
     }
 
+    /** Whether a label is what was looked for, give or take one letter. "5 minutes" and "2 minutes" are one character apart too, so digits have to be right. */
+    fun sought(wanted: String, label: String): Boolean {
+        val a = Match.fold(wanted)
+        if (a.isEmpty()) return wanted.trim().isNotEmpty() && wanted.trim() in label
+        val whole = Match.fold(label)
+        if (Regex("(^| )${Regex.escape(a)}").containsMatchIn(whole)) return true
+        return a.length >= 6 && a.none(Char::isDigit) && Match.distance(a, Match.fold(label.substringBefore(" · "))) <= 1
+    }
+
     private val number = Regex("""\d+(?:[.,:]\d+)*""")
 
     /** Numbers in an answer that nothing on the phone has shown. */

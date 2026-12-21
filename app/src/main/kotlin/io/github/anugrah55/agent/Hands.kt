@@ -195,8 +195,11 @@ class Hands(private val service: AgentService) {
     /** One look and one scroll at a time, first down and then back up, without a model call for each. */
     suspend fun find(start: LiveScreen, text: String): Outcome {
         // The whole name has to be there. "Brightness" is not "Adaptive brightness".
-        val wanted = Match.fold(text)
-        fun LiveScreen.hit() = screen.elements.firstOrNull { e -> e.role != "list" && Match.fold(e.label).let { wanted in it || wanted.length >= 6 && Match.distance(wanted, Match.fold(e.label.substringBefore(" · "))) <= 1 } }
+        val met = LinkedHashSet<String>()
+        fun LiveScreen.hit(): Element? {
+            screen.elements.filter { it.role != "list" && (it.clickable || it.checkable) && it.label.isNotBlank() }.forEach { met += it.label.substringBefore(" · ").take(40) }
+            return screen.elements.firstOrNull { it.role != "list" && Names.sought(text, it.label) }
+        }
         var live = start
         live.hit()?.let { return Outcome(true, "“${it.label.take(60)}” is on the screen") }
         for (dir in listOf(Dir.Down, Dir.Up)) {
@@ -214,7 +217,7 @@ class Hands(private val service: AgentService) {
                 }
             }
         }
-        return Outcome(false, "“$text” is nowhere in this list, from top to bottom. If this is the right page, Android is hiding it from you. Do not use another control in its place")
+        return Outcome(false, "“$text” is nowhere in this list, from top to bottom. If this is the right page, Android is hiding it from you. Do not use another control in its place. The list has: ${met.take(45).joinToString()}")
     }
 
     suspend fun swipe(live: LiveScreen, a: Act.Swipe): Outcome {
