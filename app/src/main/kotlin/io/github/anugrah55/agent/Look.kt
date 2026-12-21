@@ -94,7 +94,7 @@ enum class Mood { Idle, Listening, Thinking, Acting, Waiting }
  * voice while listening, and one of them winks while waiting for the owner.
  */
 @Composable
-fun Eyes(mood: Mood, size: Dp, left: Color, right: Color, modifier: Modifier = Modifier, level: Float = 0f) {
+fun EyesMark(mood: Mood, size: Dp, left: Color, right: Color, modifier: Modifier = Modifier, level: Float = 0f) {
     val loop = rememberInfiniteTransition(label = "eyes")
     val roll by loop.animateFloat(0f, 360f, infiniteRepeatable(tween(1500, easing = LinearEasing)), label = "roll")
     val sway by loop.animateFloat(-14f, 14f, infiniteRepeatable(tween(420), RepeatMode.Reverse), label = "sway")

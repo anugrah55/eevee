@@ -67,6 +67,7 @@ class Eyes(private val service: AccessibilityService) {
         val words = LinkedHashSet<String>()
         var checkable = node.isCheckable
         var checked = isChecked(node)
+        var owner: Draft? = null
     }
 
     private inner class Walk(private val size: Box) {
@@ -85,8 +86,16 @@ class Eyes(private val service: AccessibilityService) {
             val acts = node.isClickable || node.isLongClickable || node.isEditable || node.isCheckable || node.isScrollable || range
 
             var next = owner
+            // The bare radio button or tick box inside a labelled row only repeats the row.
+            val repeatsRow = owner != null && owner.node.isClickable && words.isEmpty() && (role == "radio" || role == "checkbox")
+            if (repeatsRow) {
+                owner.checkable = true
+                owner.checked = isChecked(node)
+                return
+            }
             if (acts && !box.isEmpty) {
                 val draft = Draft(node, role, box)
+                draft.owner = owner
                 if (!node.isEditable) draft.words += words
                 drafts += draft
                 // A switch inside a row says whether the row is on.
@@ -110,15 +119,27 @@ class Eyes(private val service: AccessibilityService) {
             val nodes = HashMap<Int, AccessibilityNodeInfo>()
             val seen = HashSet<Pair<String, Box>>()
             val elements = ArrayList<Element>()
+            val scrollers = drafts.filter { it.node.isScrollable }
             for (d in drafts) {
                 val n = d.node
                 val password = n.isPassword
                 val limit = if (d.role == "text") MAX_TEXT else MAX_LABEL
                 val hint = if (n.isEditable) (n.hintText ?: n.contentDescription)?.toString().orEmpty() else ""
-                val label = Redact.clean(
-                    (if (n.isEditable) hint else d.words.joinToString(" · ")).squash().take(limit),
-                )
+                // An outer scroller that is filled by another one adds nothing.
+                if (n.isScrollable && scrollers.any { it !== d && it.box != d.box && it.box.clip(d.box) == it.box && it.box.area > d.box.area * 6 / 10 }) continue
                 val range = n.rangeInfo
+                var text = if (n.isEditable) hint else d.words.joinToString(" · ")
+                if (range != null) {
+                    // Sliders often carry only a raw number, so the caption just above names them.
+                    val named = d.words.filterNot { NUMERIC.matches(it) }
+                    text = named.joinToString(" · ").ifBlank {
+                        elements.lastOrNull { it.role == "text" && d.box.top - it.box.bottom in -d.box.height..size.height / 12 }?.label.orEmpty()
+                    }
+                } else if (text.isBlank() && n.isCheckable) {
+                    text = d.owner?.words?.firstOrNull().orEmpty()
+                }
+                val label = Redact.clean(text.squash().take(limit))
+                if (d.role == "text" && elements.lastOrNull()?.let { it.role == "text" && it.label == label } == true) continue
                 val percent = range?.takeIf { it.max > it.min }
                     ?.let { ((it.current - it.min) / (it.max - it.min) * 100).toInt().coerceIn(0, 100) }
                 // A bare container that scrolls is useful. One that only wraps other things is not.
@@ -178,6 +199,7 @@ class Eyes(private val service: AccessibilityService) {
         private const val MAX_ELEMENTS = 140
         private const val MAX_LABEL = 90
         private const val MAX_TEXT = 320
+        private val NUMERIC = Regex("""[\d\s.,%·/-]+""")
 
         private fun String.squash() = replace(Regex("""\s+"""), " ").trim()
 

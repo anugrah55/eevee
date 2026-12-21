@@ -53,7 +53,7 @@ private fun Root() {
             .verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Eyes(if (setup.ready) Mood.Idle else Mood.Waiting, 44.dp, MaterialTheme.colorScheme.onBackground, Tint.Marigold)
+        EyesMark(if (setup.ready) Mood.Idle else Mood.Waiting, 44.dp, MaterialTheme.colorScheme.onBackground, Tint.Marigold)
         Text("Set up Eevee", style = Type.Title, color = MaterialTheme.colorScheme.onBackground)
         SetupSteps(setup, onKeys = {}, onChanged = { refresh++ })
     }
