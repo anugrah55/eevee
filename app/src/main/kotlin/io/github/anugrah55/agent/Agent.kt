@@ -119,7 +119,7 @@ class Agent(
         var result = (if (mode == Mode.Act) remembered(task) ?: planned(task) else null) ?: think(task, mode)
         while (inbox.isNotEmpty()) result = think(task, mode)
         timing.finish()
-        if (result.ok && mode == Mode.Act && result.source == "model" && steered.not() && !LocalPlanner.leansOnContext(task)) memory?.save(task, done)
+        if (result.ok && mode == Mode.Act && result.source == "model" && steered.not() && !LocalPlanner.leansOnContext(task) && !LocalPlanner.leansOnTime(task)) memory?.save(task, done)
         return result
     }
 

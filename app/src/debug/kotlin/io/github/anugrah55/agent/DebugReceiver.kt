@@ -102,6 +102,7 @@ class DebugReceiver : BroadcastReceiver() {
                 "stop" -> service.stopEverything("adb")
                 "yes" -> service.session.answer(true)
                 "no" -> service.session.answer(false)
+                "pictures" -> service.store.update { it.copy(alwaysScreenshot = intent.getBooleanExtra("on", false)) }
                 "limits" -> Catalog.merge(service.store.secret("providers")).filter { it.usable }.forEach { p ->
                     p.models.forEach { m -> Log.i("EeveeAct", "${m.id}: ${service.quota.left(p, m)} requests left, can send now=${service.quota.canSend(p, m, 1500)}") }
                     Log.i("EeveeAct", "${p.name}: ${service.quota.usedToday(p)} used in 24 h")

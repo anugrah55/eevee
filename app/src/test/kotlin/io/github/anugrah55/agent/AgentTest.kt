@@ -246,6 +246,11 @@ class AgentTest {
         assertTrue(result.gated)
     }
 
+    @Test fun `tasks tied to a day are not learned`() {
+        for (t in listOf("Set an alarm for 6:30 am tomorrow", "add dentist on Friday at 5", "remind me in 2 hours", "book it for next week")) assertTrue(t, LocalPlanner.leansOnTime(t))
+        for (t in listOf("Open Calculator and work out 23 times 7", "Search for a chess game on the Play Store", "Turn on dark mode")) assertFalse(t, LocalPlanner.leansOnTime(t))
+    }
+
     @Test fun `related names pass`() {
         assertFalse(LocalPlanner.unrelated("Allow notifications", "turn off Instagram notifications"))
         assertFalse(LocalPlanner.unrelated("Dark", "turn on dark mode"))

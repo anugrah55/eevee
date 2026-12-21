@@ -4,6 +4,7 @@
     tools/eval.py                 every task, twice: once fresh, once from memory
     tools/eval.py 3 12 --once     only tasks 3 and 12, one fresh run each
     tools/eval.py --unseen        the second set, once each
+    tools/eval.py 6 7 --pictures  sends a picture of the screen with every request
 
 The first set was used while building, so it flatters the app. The second set was written, checks included,
 before any of it was tried, and it is the fairer number.
@@ -119,6 +120,8 @@ def main():
     unseen = "--unseen" in sys.argv
     runs = [True] if "--once" in sys.argv or unseen else [True, False]
     rows = []
+    pictures = "--pictures" in sys.argv
+    cast("UI", do="pictures", on=pictures)
     for number, task, prepare, check in (UNSEEN if unseen else TASKS):
         if ids and number not in ids: continue
         for fresh in runs:
@@ -133,6 +136,7 @@ def main():
             if "-v" in sys.argv or not r["passed"]: print(*["        " + l[:300] for l in r["log"]], sep="\n")
             if not r["passed"]:
                 print("      steps:", *r["steps"], sep="\n        "); print("      models:", r["models"]); print("\n".join("      " + l for l in s.splitlines()[:14]))
+    if pictures: cast("UI", do="pictures", on=False)
     ok = sum(r["passed"] for r in rows)
     print(f"\n{ok} of {len(rows)} passed, {sum(r['calls'] for r in rows)} AI requests")
     name = f'docs/runs/{time.strftime("%Y-%m-%d-%H%M")}.json'

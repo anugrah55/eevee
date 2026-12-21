@@ -56,6 +56,10 @@ object LocalPlanner {
         return mine.isNotEmpty() && mine.none { w -> theirs.any { it.length >= 3 && (it.take(4) == w.take(4) || it == w) } }
     }
 
+
+    /** True when the same words mean something else on another day, so the steps must not be replayed. */
+    fun leansOnTime(task: String) = Regex("""\b(today|tonight|tomorrow|yesterday|(mon|tues|wednes|thurs|fri|satur|sun)days?|(next|this|last|coming) (week|weekend|month|year|morning|evening|night)|in (a|an|\d+|half an) (minutes?|hours?|days?|weeks?))\b""", RegexOption.IGNORE_CASE).containsMatchIn(task)
+
     /** True for "turn it on" and the like, which mean something else each time. */
     fun leansOnContext(task: String) = Regex("""\b(it|that|this|these|those|them|there|here|again|same|instead)\b""", RegexOption.IGNORE_CASE).containsMatchIn(tidy(task))
 
