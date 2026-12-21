@@ -8,12 +8,58 @@ import android.util.Log
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
+/** In a test run nobody is asked: every confirmation is refused, which is what makes the suite safe. */
+private class TestOwner(private val session: Session) : Owner {
+    val gates = ArrayList<Gated>()
+    var question = ""
+    var pointed = ""
+    override fun working(caption: String, thinking: Boolean) = session.working(caption, thinking)
+    override suspend fun confirm(gated: Gated): Boolean { gates += gated; return false }
+    override suspend fun offer(text: String, button: String) = true
+    override suspend fun ask(question: String): String? { this.question = question; return null }
+    override suspend fun highlight(element: Element, note: String) { pointed = "${element.role} \"${element.label}\" ${if (element.checkable) (if (element.checked) "on" else "off") else ""}"; session.highlight(element, note) }
+}
+
+private fun run(service: AgentService, intent: Intent) {
+    val task = intent.getStringExtra("task").orEmpty()
+    if (intent.getBooleanExtra("fresh", false)) service.memory.forget(task)
+    // With real=true the pill asks as usual, for checking the confirmation card by hand.
+    val real = intent.getBooleanExtra("real", false)
+    val owner = TestOwner(service.session)
+    service.session.submit(task, owner = if (real) service.session else owner) { result, timing ->
+        val end = service.look().screen
+        Log.i("EeveeEval", JSONObject().put("task", task).put("ok", result.ok).put("gated", result.gated).put("text", result.text).put("source", result.source)
+            .put("steps", org.json.JSONArray(result.steps.map { "${it.what} -> ${it.result}" })).put("question", owner.question).put("pointed", owner.pointed)
+            .put("gate", owner.gates.joinToString { "${it.title} | ${it.details.joinToString("; ")}" })
+            .put("first", timing.firstAction).put("total", timing.total).put("calls", timing.calls).put("app", end.pkg)
+            .put("models", org.json.JSONArray(timing.entries.filter { it.kind == "model" }.map { "${it.what} ${it.first}/${it.ms}ms" })).toString())
+    }
+}
+
 /** adb entry points for trying single actions. See tools/act.sh. */
 class DebugReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val service = AgentService.live.value ?: return Unit.also { Log.e("EeveeAct", "service is off") }
         when (intent.action) {
             "eevee.LOOK" -> DebugHooks.dump(service)
+            // Keys arrive through adb so they never need typing on the test phone.
+            "eevee.KEY" -> {
+                val id = intent.getStringExtra("provider").orEmpty()
+                val list = Catalog.merge(service.store.secret("providers")).map { if (it.id == id) it.copy(key = intent.getStringExtra("key").orEmpty(), enabled = true) else it }
+                service.store.putSecret("providers", Catalog.save(list))
+                Log.i("EeveeAct", "key for $id saved, usable=${list.filter { it.usable }.map { it.id }}")
+            }
+            "eevee.RUN" -> run(service, intent)
+            "eevee.UI" -> when (intent.getStringExtra("do")) {
+                "begin" -> service.begin()
+                "type" -> service.session.type()
+                "stop" -> service.stopEverything("adb")
+                "yes" -> service.session.answer(true)
+                "no" -> service.session.answer(false)
+                "dismiss" -> service.session.dismiss()
+                "forget" -> service.memory.clear()
+                "photo" -> service.store.update { it.copy(alwaysScreenshot = intent.getBooleanExtra("on", false)) }
+            }
             "eevee.ACT" -> service.scope.launch {
                 val act = runCatching { Act.parse(JSONObject(intent.getStringExtra("json").orEmpty())) }.getOrNull()
                 if (act == null) return@launch Unit.also { Log.e("EeveeAct", "cannot read ${intent.getStringExtra("json")}") }
