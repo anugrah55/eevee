@@ -11,13 +11,13 @@ What OpenAI says Skydive does on a computer, and where Eevee stands on Android. 
 | 1 | Type a task | Pill, app and keyboard | Tested |
 | 2 | Speak a task | Speech is turned into text on the phone | Tested with recorded speech played into the recogniser, not with a live voice |
 | 3 | Switch between voice and typing | Buttons on the card, also while it works | Built |
-| 4 | New instructions while it works | Type or say a change and it carries on from there | Built |
+| 4 | New instructions while it works | Type or say a change and it carries on from there | Tested by typing: "no, show me the stopwatch tab instead" took over mid-task. Speaking a change is built, not tested |
 | 5 | Starts before you finish speaking | Opens the app you named while you are still talking | Tested with recorded speech |
 | 6 | Mute, or stop listening | Cancel, or type instead | Built |
 | 7 | Sees the screen all the time | Reads the controls before each step, with a picture when that is not enough | Tested, without the picture |
 | 8 | Clicks, types and moves through any app | Taps, types, scrolls, swipes, sliders, long press, calendars | Tested |
-| 9 | Works across several apps | | Not tested |
-| 10 | Shows where to click, with circles and notes | Outlines one control with a note | Built |
+| 9 | Works across several apps | Moves between apps and carries what it found along | Tested: worked out 37 × 48 in Calculator, then searched the web for the result |
+| 10 | Shows where to click, with circles and notes | Outlines the control with a note | Tested on the brightness slider and the ringtone setting |
 | 11 | Several marks, and clearing them | Numbered marks that go when you tap or carry on | Built |
 | 12 | Answers in text on the screen | Card, and aloud for spoken tasks | Tested |
 | 13 | Follow-up requests, such as "turn it on for me" | Remembers the last exchange for five minutes, and "Do it for me" on a guidance card | Tested by voice: "Where do I change the brightness?", then "Turn it down to thirty percent" |
@@ -27,8 +27,8 @@ What OpenAI says Skydive does on a computer, and where Eevee stands on Android. 
 | 17 | Stop button and shortcut | Pill, notification, volume down | Tested, each stopped well within 1 s |
 | 18 | Action speed: deliberate, balanced, fast | The same three | Built |
 | 19 | Custom instructions | Standing wishes | Built |
-| 20 | Shortcut to start | Quick Settings tile, assistant gesture, pill | Built |
-| 21 | Shows usage | Requests per provider | Built |
+| 20 | Shortcut to start | Quick Settings tile, assistant app, pill | Tested, except the side key itself |
+| 21 | Shows usage | Requests per provider in the last 24 hours | Tested, and it matches what Groq reports |
 
 Eevee also does things Skydive does not list: it repeats finished tasks without AI, keeps a history, and reads replies aloud.
 
