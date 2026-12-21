@@ -29,12 +29,15 @@ class Quota(private val load: () -> String, private val save: (String) -> Unit, 
 
     private fun key(p: Provider, m: Model) = "${p.id}|${m.id}"
 
-    @Synchronized fun canSend(p: Provider, m: Model, tokens: Int): Boolean {
-        val t = now()
+    /** [inMs] asks about a moment from now, to tell a short wait from a used-up day. */
+    @Synchronized fun canSend(p: Provider, m: Model, tokens: Int, inMs: Long = 0): Boolean {
+        val t = now() + inMs
         val k = key(p, m)
         if ((blockedUntil[k] ?: 0) > t || (blockedUntil[p.id] ?: 0) > t) return false
         val mine = recent(k, t)
-        if (!fits(m.limits, mine, tokens, t)) return false
+        // What the provider itself says is left beats this phone's own estimate of the last minute.
+        val known = reported[k]?.tokens != null && t - reported.getValue(k).at < MINUTE + inMs
+        if (!fits(if (known) m.limits.copy(tokensPerMinute = null) else m.limits, mine, tokens, t)) return false
         if (!fits(p.limits, p.models.flatMap { recent(key(p, it), t) }, tokens, t)) return false
         val r = reported[k] ?: return true
         val gone = (t - r.at) / 1000.0
@@ -51,7 +54,7 @@ class Quota(private val load: () -> String, private val save: (String) -> Unit, 
             (l.tokensPerDay == null || uses.sumOf { it.tokens } + tokens <= l.tokensPerDay)
     }
 
-    private fun recent(k: String, t: Long): List<Use> = uses[k]?.also { list -> list.removeAll { t - it.at >= DAY } }.orEmpty()
+    private fun recent(k: String, t: Long): List<Use> = uses[k]?.also { list -> list.removeAll { now() - it.at >= DAY } }?.filter { t - it.at < DAY }.orEmpty()
 
     /** Counts a request as it leaves. Failed ones count too, because providers count them. */
     @Synchronized fun sent(p: Provider, m: Model, tokens: Int) {

@@ -31,6 +31,9 @@ sealed interface Act {
     data class Highlight(val id: Int, val note: String) : Act
     data class Ask(val question: String) : Act
     data object LookCloser : Act
+
+    /** Keeps a fact for later steps, because each reply only sees the screen in front of it. */
+    data class Note(val text: String) : Act
     data class Done(val summary: String) : Act
 
     /** True for actions that end the run or hand it back to the owner. */
@@ -77,6 +80,7 @@ sealed interface Act {
                 "dial" -> str("who", "number")?.let(::Dial)
                 "maps" -> str("query")?.let(::Maps)
                 "wait" -> Wait((int("ms") ?: 800).coerceIn(100, 5000))
+                "note" -> str("text", "note")?.let(::Note)
                 "highlight" -> id?.let { Highlight(it, str("note", "text").orEmpty()) }
                 "ask" -> str("text", "question")?.let(::Ask)
                 "look" -> LookCloser

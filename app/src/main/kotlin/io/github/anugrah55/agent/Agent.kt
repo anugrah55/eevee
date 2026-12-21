@@ -1,11 +1,14 @@
 package io.github.anugrah55.agent
 
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** The phone, as the loop sees it. The real one is [Phone]; tests use a fake. */
@@ -39,10 +42,19 @@ interface Owner {
 
     /** The place of the chosen option, or null when the owner closes the question. */
     suspend fun choose(question: String, options: List<String>): Int?
-    suspend fun highlight(element: Element, note: String)
+
+    /** Draws a mark on each control. [text] is what to say about them. */
+    suspend fun highlight(marks: List<Pointer>, text: String)
 }
 
-data class AgentSettings(val stepByStep: Boolean = false, val alwaysScreenshot: Boolean = false, val instructions: String = "")
+/** A control to point at, with a few words about it. */
+data class Pointer(val element: Element, val note: String)
+
+/** What was asked and answered just before, so that "turn it on for me" makes sense. */
+data class Exchange(val task: String, val answer: String)
+
+/** [pauseMs] is how long to wait before each action, for owners who want to follow along. */
+data class AgentSettings(val stepByStep: Boolean = false, val alwaysScreenshot: Boolean = false, val instructions: String = "", val pauseMs: Long = 0)
 
 /** [gated] is true when the run ended at a confirmation the owner turned down. */
 data class RunResult(val ok: Boolean, val text: String, val steps: List<Step>, val gated: Boolean = false, val source: String = "model")
@@ -55,7 +67,21 @@ class Agent(
     private val settings: () -> AgentSettings,
     private val timing: Timing,
     private val log: (String) -> Unit = {},
+    private val earlier: Exchange? = null,
 ) {
+    private val inbox = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    private val held = MutableStateFlow(false)
+    @Volatile private var reader: Job? = null
+
+    /** A new instruction while the task is running. It drops what was planned and takes effect at once. */
+    fun tell(text: String) {
+        inbox += text
+        reader?.cancel()
+    }
+
+    /** Freezes the run between two actions while the owner types or uses the phone. */
+    fun hold(on: Boolean) { held.value = on }
+
     private val steps = ArrayList<Step>()
     private val done = ArrayList<Memory.Done>()
     private val seen = HashMap<Pair<Int, Act>, Int>()
@@ -63,22 +89,40 @@ class Agent(
     private var note = ""
     private var wantsPhoto = false
 
+    /** A task that was changed on the way must not be repeated under its old name. */
+    private var steered = false
+
     private sealed interface Next {
         /** Carry on with the batch. */
         data object Go : Next
 
         /** Drop the rest of the batch and read the screen again. */
         data object Look : Next
+
+        /** The owner stepped in, so the action was not done and the plan behind it is out of date. */
+        data object Changed : Next
         data class End(val result: RunResult) : Next
     }
 
     suspend fun run(task: String): RunResult {
         if (see() == null) return blind()
         val mode = LocalPlanner.mode(task)
-        val result = (if (mode == Mode.Act) remembered(task) ?: planned(task) else null) ?: think(task, mode)
+        if (mode == Mode.Guide) heading(task)?.let { return it }
+        var result = (if (mode == Mode.Act) remembered(task) ?: planned(task) else null) ?: think(task, mode)
+        while (inbox.isNotEmpty()) result = think(task, mode)
         timing.finish()
-        if (result.ok && mode == Mode.Act && result.source == "model") memory?.save(task, done)
+        if (result.ok && mode == Mode.Act && result.source == "model" && steered.not() && !LocalPlanner.leansOnContext(task)) memory?.save(task, done)
         return result
+    }
+
+    /** Offers the exact page a question is about, unless it is already open. The model then points at the control. */
+    private suspend fun heading(task: String): RunResult? {
+        val screen = device.look()
+        val page = LocalPlanner.pageFor(task) ?: return null
+        // The answer may already be here, in which case leaving would only confuse.
+        fun says(word: String) = word.lowercase().let { w -> w in screen.appName.lowercase() || screen.elements.any { w in it.label.lowercase() } }
+        if ("launcher" !in screen.pkg && says(page.page) && (page.app.isBlank() || says(page.app))) return null
+        return (guide(page, screen, Mode.Guide) as? Next.End)?.result
     }
 
     /** Waits a moment for the screen to come back. Null means Eevee cannot see, and must not act. */
@@ -114,6 +158,7 @@ class Agent(
             }
             when (val next = step(act, screen)) {
                 Next.Go -> Unit
+                Next.Changed -> return null
                 Next.Look -> if (steps.lastOrNull()?.result?.startsWith(FAILED) == true) return null
                 is Next.End -> return next.result.copy(source = "memory")
             }
@@ -128,11 +173,13 @@ class Agent(
 
     /** Runs what the phone can work out by itself. Null means the model should continue. */
     private suspend fun planned(task: String): RunResult? {
+        if (earlier != null && LocalPlanner.leansOnContext(task)) return null
         val plan = LocalPlanner.plan(task) ?: return null
         var last = ""
         for (act in plan.acts) {
             when (val next = step(act, null)) {
                 is Next.End -> return next.result.copy(source = "local")
+                Next.Changed -> return null
                 else -> if (steps.last().result.startsWith(FAILED)) return null else last = steps.last().result
             }
             if (act is Act.WhatsApp) return sendMessage()
@@ -166,6 +213,7 @@ class Agent(
             if (send != null && screen.elements.any { it.editable && it.value.isNotBlank() }) {
                 return when (val next = step(Act.Tap(send.id), screen)) {
                     is Next.End -> next.result.copy(source = "local")
+                    Next.Changed -> null
                     else -> if (steps.last().result.startsWith(FAILED)) null else RunResult(true, "Sent.", steps, source = "local")
                 }
             }
@@ -176,11 +224,21 @@ class Agent(
 
     // ---- with a model
 
-    private suspend fun think(task: String, mode: Mode): RunResult {
+    private suspend fun think(first: String, firstMode: Mode): RunResult {
+        var task = first
+        var mode = firstMode
         var empty = 0
         for (turn in 1..MAX_TURNS) {
             if (steps.size >= MAX_STEPS) break
             val screen = see() ?: return blind()
+            while (true) {
+                val said = inbox.poll() ?: break
+                task += "\nThe owner added while you worked: $said"
+                steps += Step("The owner said: $said", "")
+                steered = true
+                if (LocalPlanner.mode(said) == Mode.Act) mode = Mode.Act
+                seen.clear()
+            }
             var jpeg: String? = null
             if (settings().alwaysScreenshot || wantsPhoto || screen.isPoor) {
                 jpeg = if (router.hasVision) device.photo(screen) else null
@@ -188,7 +246,7 @@ class Agent(
                 wantsPhoto = false
             }
             owner.working(if (mode == Mode.Read) "Reading the screen" else "Thinking", thinking = true)
-            val ask = Prompt.build(mode, task, steps, screen, settings().instructions, jpeg, note = note)
+            val ask = Prompt.build(mode, task, steps, screen, settings().instructions, jpeg, note = note, earlier = earlier)
             note = ""
             var next: Next = Next.Go
             var acted = 0
@@ -197,11 +255,11 @@ class Agent(
                 val acts = Channel<Act>(Channel.UNLIMITED)
                 val stream = ActStream()
                 val at = timing.now()
-                val reader = launch {
+                val reading = launch {
                     var firstAt = -1L
                     var counted = false
                     try {
-                        val reply = router.ask(ask, Need(vision = jpeg != null, careful = careful)) { piece ->
+                        val reply = router.ask(ask, Need(vision = jpeg != null, careful = careful), onWait = { owner.working("Free limit reached, waiting ${it}s", thinking = true) }) { piece ->
                             if (firstAt < 0) firstAt = timing.now() - at
                             stream.add(piece).forEach { acts.send(it) }
                         }
@@ -216,12 +274,22 @@ class Agent(
                         acts.close()
                     }
                 }
+                reader = reading
+                if (inbox.isNotEmpty()) reading.cancel()
                 var here: Screen? = screen
+                val pointers = ArrayList<Pointer>()
                 val batch = ArrayList<Outcome>()
                 for (act in acts) {
                     acted++
+                    if (inbox.isNotEmpty()) { next = Next.Changed; break }
+                    if (act is Act.Highlight) {
+                        // Several marks can belong to one explanation, so they are drawn together at the end.
+                        screen.find(act.id)?.let { pointers += Pointer(it, act.note) }
+                        continue
+                    }
                     if (act is Act.Done) {
-                        next = finish(act, batch, mode)
+                        if (pointers.isEmpty()) next = finish(act, batch, mode)
+                        else next = point(pointers, act.summary)
                         break
                     }
                     // Numbers belong to the screen the model saw, so follow each control to where it is now.
@@ -232,8 +300,11 @@ class Agent(
                     here = null
                     if (next != Next.Go) break
                 }
-                reader.cancelAndJoin()
+                if (next == Next.Go && pointers.isNotEmpty() && inbox.isEmpty()) next = point(pointers, "")
+                reading.cancelAndJoin()
+                reader = null
             }
+            if (inbox.isNotEmpty()) continue
             (next as? Next.End)?.let { return it.result }
             failure?.let { if (acted == 0) return RunResult(false, it.message.orEmpty().sentence(), steps) }
             if (acted == 0) {
@@ -252,14 +323,16 @@ class Agent(
         return Next.Look
     }
 
+    private suspend fun point(pointers: List<Pointer>, summary: String): Next {
+        timing.touched()
+        val said = summary.ifBlank { if (pointers.size == 1) pointers[0].note else pointers.mapIndexed { i, p -> "${i + 1}. ${p.note.sentence()}" }.joinToString("\n") }
+        owner.highlight(pointers, said.sentence())
+        return Next.End(RunResult(true, said.sentence(), steps))
+    }
+
     private suspend fun guide(act: Act, screen: Screen, mode: Mode): Next = when {
         act is Act.LookCloser -> Next.Look.also { wantsPhoto = true }
         mode == Mode.Read -> Next.Look.also { note = "Only answer the question. Do not operate the phone." }
-        act is Act.Highlight -> {
-            val target = screen.find(act.id)
-            if (target == null) Next.Look
-            else { timing.touched(); owner.highlight(target, act.note); Next.End(RunResult(true, act.note.sentence(), steps)) }
-        }
         act is Act.Scroll -> perform(act, screen).let { Next.Look }
         act is Act.OpenSettings || act is Act.OpenApp -> {
             val what = Prompt.describe(act, screen)
@@ -279,11 +352,20 @@ class Agent(
         when (act) {
             is Act.Done -> return Next.End(RunResult(true, act.summary.sentence(), steps))
             is Act.Ask -> return question(act.question)
-            is Act.Highlight -> return guide(act, screen ?: device.look(), Mode.Guide)
+            is Act.Highlight -> return Next.Look
+            is Act.Note -> return Next.Go.also { steps += Step("Noted: ${act.text.take(400)}", "") }
             Act.LookCloser -> return Next.Look.also { wantsPhoto = true }
             else -> Unit
         }
+        if (held.value) {
+            val from = timing.now()
+            held.first { !it }
+            timing.waited += timing.now() - from
+            return Next.Changed
+        }
+        if (inbox.isNotEmpty()) return Next.Changed
         val here = screen ?: device.look()
+        settings().pauseMs.takeIf { it > 0 }?.let { owner.working(Prompt.describe(act, here), thinking = false); delay(it) }
         // A spot on a screen that cannot be seen could be anything.
         if (here.isBlind && (act is Act.TapXY || act is Act.Swipe)) return Next.Look
         val tries = seen.merge(here.fingerprint to act, 1, Int::plus)!!
@@ -297,6 +379,7 @@ class Agent(
             val from = timing.now()
             val yes = owner.confirm(gated)
             timing.waited += timing.now() - from
+            if (!yes && inbox.isNotEmpty()) return Next.Changed
             if (!yes) return Next.End(RunResult(false, "Stopped before “${gated.button}”. Nothing was done.", steps, gated = true))
             // The screen may have changed while the question was open. A yes only covers what was shown.
             val after = device.look()
@@ -388,7 +471,6 @@ class Agent(
                 is Act.TypeText -> move(act.id)?.let { act.copy(id = it) }
                 is Act.Submit -> move(act.id)?.let { act.copy(id = it) }
                 is Act.SetValue -> move(act.id)?.let { act.copy(id = it) }
-                is Act.Highlight -> move(act.id)?.let { act.copy(id = it) }
                 is Act.Scroll -> act.copy(id = act.id?.let(::move))
                 // Positions only make sense on the screen the model saw.
                 is Act.TapXY, is Act.Swipe -> act.takeIf { from.fingerprint == to.fingerprint }

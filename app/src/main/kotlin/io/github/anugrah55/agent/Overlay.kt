@@ -53,6 +53,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -67,8 +68,10 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -114,6 +117,11 @@ class Overlay(private val service: AgentService) : LifecycleOwner, SavedStateReg
         ).apply { layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS; gravity = Gravity.TOP or Gravity.START; title = "Eevee marks" })
 
         card = view { Content() }
+        // A touch anywhere outside the card means the owner is using the phone.
+        card.setOnTouchListener { _, e ->
+            if (e.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE && SystemClock.uptimeMillis() > ownTouchUntil) service.session.pause()
+            false
+        }
         cardAt = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, BASE, PixelFormat.TRANSLUCENT)
             .apply { title = "Eevee"; layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS }
         place(Shape.Pill)
@@ -133,20 +141,25 @@ class Overlay(private val service: AgentService) : LifecycleOwner, SavedStateReg
 
     fun hideForPhoto(hide: Boolean) { service.scope.launch { card.alpha = if (hide) 0f else 1f; paint.alpha = if (hide) 0f else 1f } }
 
+    /** Until when touches are Eevee's own. */
+    @Volatile private var ownTouchUntil = 0L
+
     /** Lets a gesture pass through the card to the app underneath. */
     suspend fun clearWay(gesture: suspend () -> Boolean): Boolean {
+        ownTouchUntil = Long.MAX_VALUE
         withContext(Dispatchers.Main) { cardAt.flags = cardAt.flags or LayoutParams.FLAG_NOT_TOUCHABLE; update() }
         delay(24)
         return try { gesture() } finally {
+            ownTouchUntil = SystemClock.uptimeMillis() + 250
             service.scope.launch { cardAt.flags = cardAt.flags and LayoutParams.FLAG_NOT_TOUCHABLE.inv(); update() }
         }
     }
 
     private fun shapeFor(ui: Ui) = when (ui) {
         Ui.Idle -> Shape.Pill
-        Ui.Typing, is Ui.Question -> Shape.Keyboard
+        Ui.Typing, Ui.Steering, is Ui.Question -> Shape.Keyboard
         // Keeps the note away from the control it points at.
-        is Ui.Pointing -> if (ui.box.centerY < windows.maximumWindowMetrics.bounds.height() * 2 / 5) Shape.Low else Shape.Card
+        is Ui.Pointing -> if ((ui.spots.firstNotNullOfOrNull { it.box }?.centerY ?: Int.MAX_VALUE) < windows.maximumWindowMetrics.bounds.height() * 2 / 5) Shape.Low else Shape.Card
         else -> Shape.Card
     }
 
@@ -206,9 +219,13 @@ class Overlay(private val service: AgentService) : LifecycleOwner, SavedStateReg
                 is Ui.Working -> Sheet {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         EyesMark(if (now.thinking) Mood.Thinking else Mood.Acting, 24.dp, Color.White, Tint.Marigold)
-                        Column(Modifier.weight(1f)) {
-                            Text(now.caption, style = Type.Label, color = Color.White, maxLines = 2)
-                            Text(now.task, style = Type.Small, color = Soft, maxLines = 1)
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Type a change") { service.session.typeChange() }) {
+                            val hearing by service.session.hearing.collectAsState()
+                            Text(if (hearing != null) hearing!!.ifBlank { "Listening for a change" } else now.caption, style = Type.Label, color = Color.White, maxLines = 2)
+                            Text(if (hearing != null) "Eevee keeps working meanwhile" else now.task, style = Type.Small, color = Soft, maxLines = 1)
+                        }
+                        Box(Modifier.size(48.dp).clip(CircleShape).background(Tint.InkSoft).clickable(onClickLabel = "Speak a change", role = Role.Button) { service.session.speakChange() }, contentAlignment = Alignment.Center) {
+                            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.ic_mic), "Speak a change", Modifier.size(22.dp))
                         }
                         StopButton()
                     }
@@ -224,11 +241,20 @@ class Overlay(private val service: AgentService) : LifecycleOwner, SavedStateReg
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { now.options.forEachIndexed { i, o -> Delayed(o, 400, Modifier.fillMaxWidth()) { service.session.answer(i) } } }
                     Buttons { Action("Stop", { service.session.stop() }, weight = Weight.Quiet) }
                 }
-                is Ui.Pointing -> Sheet { Head(Mood.Idle, now.note); Buttons { Action("Got it", { service.session.dismiss() }) } }
+                Ui.Paused -> Sheet {
+                    Head(Mood.Waiting, "Paused, because you touched the screen.")
+                    Buttons { Action("Stop", { service.stopEverything("pill") }, weight = Weight.Quiet); Action("Carry on", { service.session.resume() }) }
+                }
+                Ui.Steering -> Sheet { Entry("What should change?", "Send", service.session::tell); Buttons { Action("Never mind", { service.session.resume() }, weight = Weight.Quiet); StopButton() } }
+                is Ui.Pointing -> Sheet {
+                    Head(Mood.Idle, now.note)
+                    Buttons { Action("Do it for me", { service.session.submit("Do that for me now") }, weight = Weight.Quiet); Action("Got it", { service.session.dismiss() }) }
+                }
                 is Ui.Result -> Sheet {
                     Head(Mood.Idle, now.text)
                     Buttons { Action("Close", { service.session.dismiss() }, weight = Weight.Quiet); Action("New task", { service.begin() }) }
-                    if (now.text.length < 160) LaunchedEffect(now) { delay(7000); if (service.session.ui.value == now) service.session.dismiss() }
+                    if (now.listening) Text("Listening for a follow-up", style = Type.Small, color = Soft)
+                    if (now.text.length < 160 && !now.listening) LaunchedEffect(now) { delay(7000); if (service.session.ui.value == now) service.session.dismiss() }
                 }
             }
         }
@@ -309,7 +335,7 @@ class Overlay(private val service: AgentService) : LifecycleOwner, SavedStateReg
     @Composable
     private fun Marks(ui: Ui) = Box(Modifier.fillMaxSize()) {
         marks.forEach { m -> key(m) { Ring(m) { marks.remove(m) } } }
-        if (ui is Ui.Pointing) Spotlight(ui.box)
+        if (ui is Ui.Pointing) Spotlight(ui.spots)
     }
 
     @Composable
@@ -326,24 +352,39 @@ class Overlay(private val service: AgentService) : LifecycleOwner, SavedStateReg
         }
     }
 
+    /** Dims everything but the marked controls, and numbers them when there are several. */
     @Composable
-    private fun Spotlight(box: io.github.anugrah55.agent.Box) = Canvas(Modifier.fillMaxSize()) {
-        val pad = 6.dp.toPx()
-        val at = Offset(box.left - pad, box.top - pad)
-        val size = Size(box.width + 2 * pad, box.height + 2 * pad)
-        val round = CornerRadius(14.dp.toPx())
-        val hole = Path().apply {
-            fillType = PathFillType.EvenOdd
-            addRect(androidx.compose.ui.geometry.Rect(Offset.Zero, this@Canvas.size))
-            addRoundRect(RoundRect(androidx.compose.ui.geometry.Rect(at, size), round))
+    private fun Spotlight(spots: List<Spot>) {
+        val boxes = spots.mapIndexedNotNull { i, s -> s.box?.let { (i + 1) to it } }
+        if (boxes.isEmpty()) return
+        val words = rememberTextMeasurer()
+        Canvas(Modifier.fillMaxSize()) {
+            val pad = 6.dp.toPx()
+            val round = CornerRadius(14.dp.toPx())
+            fun at(b: io.github.anugrah55.agent.Box) = Rect(Offset(b.left - pad, b.top - pad), Size(b.width + 2 * pad, b.height + 2 * pad))
+            val shade = Path().apply {
+                fillType = PathFillType.EvenOdd
+                addRect(Rect(Offset.Zero, this@Canvas.size))
+                boxes.forEach { (_, b) -> addRoundRect(RoundRect(at(b), round)) }
+            }
+            drawPath(shade, Color.Black.copy(alpha = 0.45f))
+            boxes.forEach { (n, b) ->
+                val r = at(b)
+                drawRoundRect(Tint.Ink, r.topLeft, r.size, round, style = Stroke(7.dp.toPx()))
+                drawRoundRect(Tint.Marigold, r.topLeft, r.size, round, style = Stroke(4.dp.toPx()))
+                if (spots.size > 1) {
+                    val label = words.measure("$n", Type.Label)
+                    val c = Offset(r.left + 14.dp.toPx(), r.top)
+                    drawCircle(Tint.Marigold, 14.dp.toPx(), c)
+                    drawText(label, Tint.Ink, Offset(c.x - label.size.width / 2, c.y - label.size.height / 2))
+                }
+            }
         }
-        drawPath(hole, Color.Black.copy(alpha = 0.45f))
-        drawRoundRect(Tint.Marigold, at, size, round, style = Stroke(4.dp.toPx()))
     }
 
     companion object {
         private val Soft = Color(0xFFA7B5CA)
         private const val UNLOCK_MS = 900L
-        private const val BASE = LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL or LayoutParams.FLAG_LAYOUT_IN_SCREEN or LayoutParams.FLAG_HARDWARE_ACCELERATED
+        private const val BASE = LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL or LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or LayoutParams.FLAG_LAYOUT_IN_SCREEN or LayoutParams.FLAG_HARDWARE_ACCELERATED
     }
 }

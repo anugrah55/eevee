@@ -5,6 +5,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/** How long to wait before each action, so that the owner can follow along. */
+enum class Pace(val pauseMs: Long) { Fast(0), Balanced(350), Deliberate(1200) }
+
 /** The user's switches. */
 data class Prefs(
     val stepByStep: Boolean = false,
@@ -14,6 +17,9 @@ data class Prefs(
     val allowOnlineSpeech: Boolean = false,
     val rememberTasks: Boolean = true,
     val setupDone: Boolean = false,
+    val pace: Pace = Pace.Fast,
+    val pauseOnTouch: Boolean = true,
+    val keepListening: Boolean = true,
 )
 
 /** Settings and private data, kept only on this phone. Private text is encrypted. */
@@ -33,6 +39,9 @@ class Store(context: Context) {
             .putBoolean("allowOnlineSpeech", p.allowOnlineSpeech)
             .putBoolean("rememberTasks", p.rememberTasks)
             .putBoolean("setupDone", p.setupDone)
+            .putString("pace", p.pace.name)
+            .putBoolean("pauseOnTouch", p.pauseOnTouch)
+            .putBoolean("keepListening", p.keepListening)
             .apply()
     }
 
@@ -46,6 +55,9 @@ class Store(context: Context) {
             allowOnlineSpeech = disk.getBoolean("allowOnlineSpeech", d.allowOnlineSpeech),
             rememberTasks = disk.getBoolean("rememberTasks", d.rememberTasks),
             setupDone = disk.getBoolean("setupDone", d.setupDone),
+            pace = Pace.entries.firstOrNull { it.name == disk.getString("pace", "") } ?: d.pace,
+            pauseOnTouch = disk.getBoolean("pauseOnTouch", d.pauseOnTouch),
+            keepListening = disk.getBoolean("keepListening", d.keepListening),
         )
     }
 

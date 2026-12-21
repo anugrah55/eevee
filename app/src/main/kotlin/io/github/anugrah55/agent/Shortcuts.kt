@@ -35,6 +35,9 @@ class Shortcuts(private val service: AgentService) {
             .map { App(it.label.toString(), it.applicationInfo.packageName) }.distinctBy { it.pkg }
     }
 
+    /** True only for the exact name of an installed app. */
+    fun isApp(name: String) = installedApps().any { Match.fold(it.name) == Match.fold(name) }
+
     fun findApp(name: String): App? {
         val best = installedApps().map { Match.score(name, it.name) to it }.filter { it.first >= 66 }.maxByOrNull { it.first }?.second
         return best ?: installedApps().firstOrNull { it.pkg.substringAfterLast('.').equals(Match.fold(name).replace(" ", ""), true) }

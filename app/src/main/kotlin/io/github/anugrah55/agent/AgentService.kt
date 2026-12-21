@@ -66,7 +66,7 @@ class AgentService : AccessibilityService() {
         is Act.Wait -> Outcome(true).also { delay(act.ms.toLong()) }
         is Act.OpenApp, is Act.OpenSettings, is Act.SetAlarm, is Act.SetTimer, is Act.Search,
         is Act.WhatsApp, is Act.Dial, is Act.Maps -> shortcuts.run(act)
-        is Act.Highlight, is Act.Ask, is Act.Done, Act.LookCloser -> Outcome(true)
+        is Act.Highlight, is Act.Ask, is Act.Done, is Act.Note, Act.LookCloser -> Outcome(true)
     }
 
     override fun onServiceConnected() {
@@ -87,7 +87,7 @@ class AgentService : AccessibilityService() {
 
     /** The pill, the tile and the assistant gesture all end up here. */
     fun begin() {
-        if (session.running) return
+        if (session.running) return session.resume()
         if (store.prefs.value.preferVoice && has(android.Manifest.permission.RECORD_AUDIO)) listen() else session.type()
     }
 

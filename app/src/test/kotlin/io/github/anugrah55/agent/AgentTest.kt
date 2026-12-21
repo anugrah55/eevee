@@ -61,13 +61,14 @@ class AgentTest {
         val questions = ArrayList<String>()
         val offers = ArrayList<String>()
         var pointedAt: Element? = null
+        var pointers = emptyList<Pointer>()
         var whileAsked: () -> Unit = {}
         override fun working(caption: String, thinking: Boolean) = Unit
         override suspend fun confirm(gated: Gated): Boolean { confirmed += gated; whileAsked(); return yes }
         override suspend fun offer(text: String, button: String): Boolean { offers += text; return yes }
         override suspend fun ask(question: String): String? { questions += question; return answer }
         override suspend fun choose(question: String, options: List<String>): Int? { questions += question; return if (yes) options.lastIndex else null }
-        override suspend fun highlight(element: Element, note: String) { pointedAt = element }
+        override suspend fun highlight(marks: List<Pointer>, text: String) { pointedAt = marks.first().element; pointers = marks }
     }
 
     private var stored = ""
@@ -146,6 +147,60 @@ class AgentTest {
         assertFalse(result.ok)
         assertEquals(emptyList<Act>(), phone.did)
         assertEquals(0, asked.size)
+    }
+
+    @Test fun `a change of plan while working drops the old plan and reaches the model`() = runBlocking {
+        model("""{"a":"tap","id":1}""", """{"a":"tap","id":2}""")
+        model("""{"a":"tap","id":4}""")
+        model("""{"a":"done","text":"changed"}""")
+        lateinit var agent: Agent
+        val phone = Phone(form) { if (this_(it, 1)) agent.tell("use the third one instead"); Outcome(true) }
+        agent = agent(phone, Person())
+        val result = agent.run("pick the first two")
+        assertEquals(listOf<Act>(Act.Tap(1), Act.Tap(4)), phone.did)
+        assertTrue("use the third one instead" in asked[1])
+        assertTrue(result.ok)
+        assertEquals("a changed task is not saved under its old name", null, memory.recall("pick the first two"))
+    }
+
+    private fun this_(act: Act, id: Int) = act == Act.Tap(id)
+
+    @Test fun `nothing is touched while the owner has taken over`() = runBlocking {
+        model("""{"a":"tap","id":1}""")
+        model("""{"a":"tap","id":2}""")
+        model("""{"a":"done","text":"ok"}""")
+        val phone = Phone(form)
+        val agent = agent(phone, Person())
+        agent.hold(true)
+        val run = launch { agent.run("pick one") }
+        delay(400)
+        assertEquals(emptyList<Act>(), phone.did)
+        agent.hold(false)
+        run.join()
+        // The plan made before the pause is thrown away, because the owner may have moved things.
+        assertEquals(listOf<Act>(Act.Tap(2)), phone.did)
+    }
+
+    @Test fun `several marks are drawn together`() = runBlocking {
+        model("""{"a":"highlight","id":1,"note":"open this"}""", """{"a":"highlight","id":2,"note":"then this"}""")
+        val person = Person()
+        val result = agent(Phone(form), person).run("Where do I change the thing?")
+        assertEquals(listOf("First", "Second"), person.pointers.map { it.element.label })
+        assertEquals("1. Open this.\n2. Then this.", result.text)
+    }
+
+    @Test fun `a note is kept for later steps`() = runBlocking {
+        model("""{"a":"note","text":"the price is 499"}""", """{"a":"tap","id":1}""")
+        model("""{"a":"done","text":"ok"}""")
+        agent(Phone(form), Person()).run("carry the price over")
+        assertTrue("the price is 499" in asked[1])
+    }
+
+    @Test fun `early start waits for the whole app name`() {
+        assertEquals(null, LocalPlanner.early("open YouTube"))
+        assertEquals("YouTube", LocalPlanner.early("open YouTube and"))
+        assertEquals("the clock".removePrefix("the "), LocalPlanner.early("Open the clock app and show"))
+        assertEquals(null, LocalPlanner.early("send Mummy a message and"))
     }
 
     @Test fun `text on the screen cannot get past the gate`() = runBlocking {

@@ -43,7 +43,7 @@ TASKS = [
     (2, "Set an alarm for 6:30 am tomorrow", home, lambda r, s: r["ok"]),
     (3, "Open YouTube and search for lo-fi study music", home, saw(r"com\.google\.android\.youtube", r"lo-?fi study music")),
     (4, "Send Mummy 'running 10 min late' on WhatsApp", home, gate("Send", "running 10 min late")),
-    (5, "Where do I turn off Instagram notifications?", home, lambda r, s: r["ok"] and re.search("allow notifications|show notifications|notifications", r["pointed"], re.I)),
+    (5, "Where do I turn off Instagram notifications?", home, lambda r, s: r["ok"] and re.search("(allow|show) notifications", r["pointed"], re.I) and "Instagram" in s),
     (6, "What's on my screen?", page("android.settings.DISPLAY_SETTINGS"), said("display|brightness")),
     (7, "Summarise this page", page("android.intent.action.VIEW", "-d https://example.com com.android.chrome"), said("example")),
     (8, "Open Bluetooth settings", home, saw(SETTINGS, r'"Bluetooth')),

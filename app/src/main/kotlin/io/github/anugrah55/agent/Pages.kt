@@ -257,11 +257,17 @@ fun SettingsPage(go: (Page) -> Unit) {
     val service by AgentService.live.collectAsStateWithLifecycle()
     Card {
         Toggle("Step by step", "Show each action and wait for your OK before doing it", p.stepByStep) { on -> store.update { it.copy(stepByStep = on) } }
+        Text("Speed of actions", style = Type.Label, color = MaterialTheme.colorScheme.onSurface)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pace.entries.reversed().forEach { pace -> Action(pace.name, { store.update { it.copy(pace = pace) } }, Modifier.weight(1f), weight = if (p.pace == pace) Weight.Main else Weight.Quiet) }
+        }
+        Toggle("Pause when I touch the screen", "Eevee waits until you tell it to carry on", p.pauseOnTouch) { on -> store.update { it.copy(pauseOnTouch = on) } }
         Toggle("Always send a picture", "Slower. Otherwise a picture is sent only when the text of the screen is not enough", p.alwaysScreenshot) { on -> store.update { it.copy(alwaysScreenshot = on) } }
         Toggle("Remember finished tasks", "Repeats them without AI", p.rememberTasks) { on -> store.update { it.copy(rememberTasks = on) } }
     }
     Card {
         Toggle("Start by listening", "Off: the pill opens the keyboard", p.preferVoice) { on -> store.update { it.copy(preferVoice = on) } }
+        Toggle("Keep listening after a reply", "For a few seconds, so you can ask for the next thing", p.keepListening) { on -> store.update { it.copy(keepListening = on) } }
         Toggle("Read replies aloud", "For tasks you speak", p.speakReplies) { on -> store.update { it.copy(speakReplies = on) } }
         if (service?.voice?.onDevice == true) Body("Your speech is turned into text on this phone.")
         else Toggle("Allow online speech", "This phone has no offline speech. Online speech may send your voice to Google or Samsung", p.allowOnlineSpeech) { on -> store.update { it.copy(allowOnlineSpeech = on) } }

@@ -35,6 +35,22 @@ object LocalPlanner {
         return messages(t) ?: search(t) ?: alarm(t) ?: timer(t) ?: settings(t) ?: call(t) ?: maps(t) ?: open(t) ?: global(t)
     }
 
+    /** True for "turn it on" and the like, which mean something else each time. */
+    fun leansOnContext(task: String) = Regex("""\b(it|that|this|these|those|them|there|here|again|same|instead)\b""", RegexOption.IGNORE_CASE).containsMatchIn(tidy(task))
+
+    /** The app named at the start of a sentence that is still being spoken, once the words after it show the name is complete. */
+    fun early(partial: String): String? =
+        Regex("""^(?:open|launch|start|go to) (?:the )?(.{2,30}?)(?: app)?(?:,| and| then| to)(?: .*)?$""", RegexOption.IGNORE_CASE).find(tidy(partial))?.groupValues?.get(1)
+
+    /** The settings page a "where do I" question is about, when its words name one. */
+    fun pageFor(task: String): Act.OpenSettings? {
+        val t = tidy(task).lowercase().replace("wi-fi", "wifi")
+        Regex("""(?:turn (?:off|on)|stop|mute|silence|disable|enable|change|manage|allow|block|get) (?:the |my )?(.+?)(?:'s)? notifications?\b""").find(t)?.groupValues?.get(1)?.let { app ->
+            if (app !in setOf("all", "app", "my", "the", "phone")) return Act.OpenSettings("notifications", app)
+        }
+        return pages.firstOrNull { it.length > 3 && Regex("""\b${Regex.escape(it)}\b""").containsMatchIn(t) }?.let { Act.OpenSettings(it) }
+    }
+
     private fun r(p: String) = Regex(p, RegexOption.IGNORE_CASE)
 
     private fun quoted(s: String) = s.trim().trim('"', '\'', '“', '”', '‘', '’').trim()

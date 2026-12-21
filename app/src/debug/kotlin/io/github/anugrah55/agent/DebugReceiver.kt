@@ -18,7 +18,10 @@ private class TestOwner(private val session: Session) : Owner {
     override suspend fun offer(text: String, button: String) = true
     override suspend fun ask(question: String): String? { this.question = question; return null }
     override suspend fun choose(question: String, options: List<String>): Int? { this.question = "$question $options"; return 0 }
-    override suspend fun highlight(element: Element, note: String) { pointed = "${element.role} \"${element.label}\" ${if (element.checkable) (if (element.checked) "on" else "off") else ""}"; session.highlight(element, note) }
+    override suspend fun highlight(marks: List<Pointer>, text: String) {
+        pointed = marks.joinToString("; ") { (e, _) -> "${e.role} \"${e.label}\" ${if (e.checkable) (if (e.checked) "on" else "off") else ""}" }
+        session.highlight(marks, text)
+    }
 }
 
 private fun run(service: AgentService, intent: Intent) {
@@ -76,6 +79,9 @@ class DebugReceiver : BroadcastReceiver() {
                 "stop" -> service.stopEverything("adb")
                 "yes" -> service.session.answer(true)
                 "no" -> service.session.answer(false)
+                "tell" -> service.session.tell(intent.getStringExtra("text").orEmpty())
+                "pause" -> service.session.pause()
+                "resume" -> service.session.resume()
                 "dismiss" -> service.session.dismiss()
                 "forget" -> service.memory.clear()
                 "photo" -> service.store.update { it.copy(alwaysScreenshot = intent.getBooleanExtra("on", false)) }
