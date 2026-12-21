@@ -134,7 +134,12 @@ class Agent(
     /** Opening something is not the same as seeing it, because an offer or a dialog can be in the way. */
     private suspend fun appeared(act: Act): Boolean {
         repeat(16) {
-            if (shows(act, device.look())) return true
+            if (shows(act, device.look())) {
+                if (act !is Act.Search && act !is Act.OpenApp && act !is Act.Maps) return true
+                // Apps like to slide an offer over the page a second after they open.
+                delay(LINGER_MS)
+                return shows(act, device.look())
+            }
             delay(150)
         }
         return false
@@ -327,6 +332,7 @@ class Agent(
     companion object {
         const val MAX_STEPS = 25
         private const val MAX_TURNS = 25
+        private const val LINGER_MS = 1100L
         private const val FAILED = "FAILED: "
 
         private fun String.sentence() = trim().replaceFirstChar(Char::uppercase).let { if (it.isEmpty() || it.last() in ".!?…”\"") it else "$it." }

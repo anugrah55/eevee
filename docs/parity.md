@@ -1,0 +1,39 @@
+# Eevee and Skydive, feature by feature
+
+What OpenAI says Skydive does on a computer, and where Eevee stands on Android. The Skydive column comes from
+[OpenAI's announcement](https://openai.com/index/meet-skydive/) and its
+[help page](https://help.openai.com/articles/20001745), read on 22 December 2026.
+
+"Tested" means it was seen working on a Galaxy M56. "Built" means the code is there but has not been checked on a phone.
+
+| # | Skydive | Eevee | State |
+|---|---|---|---|
+| 1 | Type a task | Pill, app and keyboard | Built |
+| 2 | Speak a task | Speech is turned into text on the phone | Built |
+| 3 | Switch between voice and typing | Buttons on the card | Built |
+| 4 | New instructions while it works | | Missing |
+| 5 | Starts before you finish speaking | | Missing |
+| 6 | Mute, or stop listening | Cancel, or type instead | Built |
+| 7 | Sees the screen all the time | Reads the controls before each step, with a picture when that is not enough | Tested, without the picture |
+| 8 | Clicks, types and moves through any app | Taps, types, scrolls, swipes, sliders, long press | Tested one by one, except long press |
+| 9 | Works across several apps | | Not tested |
+| 10 | Shows where to click, with circles and notes | Outlines one control with a note | Built |
+| 11 | Several marks, and clearing them | | Missing |
+| 12 | Answers in text on the screen | Card, and aloud for spoken tasks | Built |
+| 13 | Follow-up requests, such as "turn it on for me" | | Missing |
+| 14 | Asks when something is unclear | Question card, buttons for contacts | Built |
+| 15 | Pauses before sending or deleting | Always waits for a yes, never a timer | Built |
+| 16 | You take over by moving the mouse | | Missing |
+| 17 | Stop button and shortcut | Pill, notification, volume down | Built |
+| 18 | Action speed: deliberate, balanced, fast | Step by step only | Partial |
+| 19 | Custom instructions | Standing wishes | Built |
+| 20 | Shortcut to start | Quick Settings tile, assistant gesture, pill | Built |
+| 21 | Shows usage | Requests per provider | Built |
+
+Eevee also does things Skydive does not list: it repeats finished tasks without AI, keeps a history, and reads replies aloud.
+
+## Not possible, or worse, on Android
+
+- Skydive gets live video of the screen. Android gives an app like this the list of controls and single pictures.
+- Android hides some controls from apps that are not accessibility tools, such as Samsung's adaptive brightness switch.
+- Banking and other protected apps can block pictures of their screens.
