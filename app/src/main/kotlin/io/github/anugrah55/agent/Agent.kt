@@ -423,8 +423,11 @@ class Agent(
     private suspend fun point(pointers: List<Pointer>, summary: String): Next {
         timing.touched()
         val said = summary.ifBlank { if (pointers.size == 1) pointers[0].note else pointers.mapIndexed { i, p -> "${i + 1}. ${p.note.sentence()}" }.joinToString("\n") }
-        owner.highlight(pointers, said.sentence())
-        return Next.End(RunResult(true, said.sentence(), steps))
+        // The phone knows the state of a switch better than any model describes it.
+        val only = pointers.singleOrNull()?.element?.takeIf { it.checkable }
+        val told = if (only != null && LocalPlanner.wantedState(words.lines().first()) == only.checked) "“${only.label.substringBefore(" · ")}” is already ${if (only.checked) "on" else "off"}, so there is nothing to change." else said.sentence()
+        owner.highlight(pointers, told)
+        return Next.End(RunResult(true, told, steps))
     }
 
     private suspend fun guide(act: Act, screen: Screen, mode: Mode): Next = when {

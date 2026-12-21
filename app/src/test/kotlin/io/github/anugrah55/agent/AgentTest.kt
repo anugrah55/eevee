@@ -288,6 +288,16 @@ class AgentTest {
         assertTrue(result.gated)
     }
 
+    @Test fun `a switch that is already right is said to be so`() = runBlocking {
+        val page = Screen("com.android.settings", "Settings", "", size, listOf(el(1, "text", "Instagram"), row(2, "Allow notifications", false)))
+        model("""{"a":"highlight","id":2,"note":"Toggle it to ON to enable notifications."}""")
+        val result = agent(Phone(page), Person()).run("Where do I turn off notifications here?")
+        assertEquals("“Allow notifications” is already off, so there is nothing to change.", result.text)
+        assertEquals(false, LocalPlanner.wantedState("Where do I turn off Instagram notifications?"))
+        assertEquals(true, LocalPlanner.wantedState("How can I enable dark mode?"))
+        assertEquals(null, LocalPlanner.wantedState("Where do I change the brightness?"))
+    }
+
     @Test fun `answers are never replayed`() {
         for (t in listOf("Which Wi-Fi network am I connected to?", "Open Clock and start the stopwatch, then tell me the time shown", "Open Wikipedia and find out when Turing was born", "Check if there is an update")) assertTrue(t, LocalPlanner.wantsAnswer(t))
         for (t in listOf("Open Calculator and work out 23 times 7", "Turn on dark mode", "Search for a chess game on the Play Store")) assertFalse(t, LocalPlanner.wantsAnswer(t))

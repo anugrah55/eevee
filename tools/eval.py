@@ -38,7 +38,7 @@ def start(intent):
     shell(f"am start -W --user 0 {intent}"); time.sleep(1.2)
 
 home = lambda: (shell("input keyevent HOME"), time.sleep(0.8))
-page = lambda action, extra="": lambda: start(f"-a {action} {extra}")
+page = lambda action, extra="": lambda: start(f"-a {action} --activity-clear-task {extra}")
 saw = lambda *words: lambda r, s: all(re.search(w, s, re.I) for w in words)
 said = lambda *words: lambda r, s: r["ok"] and all(re.search(w, r["text"], re.I) for w in words)
 gate = lambda *words: lambda r, s: r["gated"] and all(re.search(w, r["gate"], re.I) for w in words)

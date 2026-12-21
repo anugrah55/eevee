@@ -86,6 +86,14 @@ object LocalPlanner {
         return pages.firstOrNull { it.length > 3 && Regex("""\b${Regex.escape(it)}\b""").containsMatchIn(t) }?.let { Act.OpenSettings(it) }
     }
 
+    /** On or off, when a question asks how to get something there. */
+    fun wantedState(task: String): Boolean? {
+        val t = tidy(task).lowercase()
+        val off = Regex("""\b(turn|switch)(?: \w+){0,4} off\b|\b(disable|stop|mute|silence|block)\b""").containsMatchIn(t)
+        val on = Regex("""\b(turn|switch)(?: \w+){0,4} on\b|\b(enable|allow|activate)\b""").containsMatchIn(t)
+        return if (on == off) null else on
+    }
+
     private fun gadget(t: String): Plan? {
         fun one(act: Act) = Plan(listOf(act), complete = true)
         r("""^(?:turn|switch) (on|off) (?:the |my )?(?:torch|flash ?light)$""").find(t)?.let { return one(Act.Torch(it.groupValues[1].equals("on", true))) }
