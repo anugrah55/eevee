@@ -42,7 +42,7 @@ data class SetupState(
 
     companion object {
         fun read(context: Context, hasKey: Boolean) = SetupState(
-            service = AgentService.live.value != null,
+            service = AgentService.live.value?.connected == true,
             notifications = context.has(Manifest.permission.POST_NOTIFICATIONS) || Build.VERSION.SDK_INT < 33,
             microphone = context.has(Manifest.permission.RECORD_AUDIO),
             battery = context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName),

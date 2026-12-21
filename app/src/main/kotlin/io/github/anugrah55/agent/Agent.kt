@@ -5,6 +5,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 
 /** The phone, as the loop sees it. The real one is [Phone]; tests use a fake. */
@@ -72,12 +73,24 @@ class Agent(
     }
 
     suspend fun run(task: String): RunResult {
+        if (see() == null) return blind()
         val mode = LocalPlanner.mode(task)
         val result = (if (mode == Mode.Act) remembered(task) ?: planned(task) else null) ?: think(task, mode)
         timing.finish()
         if (result.ok && mode == Mode.Act && result.source == "model") memory?.save(task, done)
         return result
     }
+
+    /** Waits a moment for the screen to come back. Null means Eevee cannot see, and must not act. */
+    private suspend fun see(): Screen? {
+        repeat(20) {
+            device.look().let { if (!it.isBlind) return it }
+            delay(100)
+        }
+        return null
+    }
+
+    private fun blind() = RunResult(false, "I can't see the screen, so I stopped. If this keeps happening, turn Eevee's accessibility access off and on again.", steps)
 
     // ---- without a model
 
@@ -167,7 +180,7 @@ class Agent(
         var empty = 0
         for (turn in 1..MAX_TURNS) {
             if (steps.size >= MAX_STEPS) break
-            val screen = device.look()
+            val screen = see() ?: return blind()
             var jpeg: String? = null
             if (settings().alwaysScreenshot || wantsPhoto || screen.isPoor) {
                 jpeg = if (router.hasVision) device.photo(screen) else null
@@ -185,13 +198,21 @@ class Agent(
                 val stream = ActStream()
                 val at = timing.now()
                 val reader = launch {
+                    var firstAt = -1L
+                    var counted = false
                     try {
-                        val reply = router.ask(ask, Need(vision = jpeg != null, careful = careful)) { piece -> stream.add(piece).forEach { acts.send(it) } }
+                        val reply = router.ask(ask, Need(vision = jpeg != null, careful = careful)) { piece ->
+                            if (firstAt < 0) firstAt = timing.now() - at
+                            stream.add(piece).forEach { acts.send(it) }
+                        }
+                        counted = true
                         timing.model("${reply.provider} ${reply.model}", at, reply.totalMs, reply.firstMs)
                         log("${reply.provider} ${reply.model} first=${reply.firstMs}ms total=${reply.totalMs}ms tokens=${reply.tokens} photo=${jpeg != null}: ${reply.text.replace('\n', ' ')}")
                     } catch (e: ChatError) {
                         failure = e
                     } finally {
+                        // The last answer is cut off once it says done, but it was still a request.
+                        if (!counted && firstAt >= 0) timing.model("answer cut short", at, timing.now() - at, firstAt)
                         acts.close()
                     }
                 }
@@ -211,7 +232,7 @@ class Agent(
                     here = null
                     if (next != Next.Go) break
                 }
-                reader.cancel()
+                reader.cancelAndJoin()
             }
             (next as? Next.End)?.let { return it.result }
             failure?.let { if (acted == 0) return RunResult(false, it.message.orEmpty().sentence(), steps) }
@@ -263,6 +284,8 @@ class Agent(
             else -> Unit
         }
         val here = screen ?: device.look()
+        // A spot on a screen that cannot be seen could be anything.
+        if (here.isBlind && (act is Act.TapXY || act is Act.Swipe)) return Next.Look
         val tries = seen.merge(here.fingerprint to act, 1, Int::plus)!!
         if (tries == 2) { careful = true; note = "You already tried \"${Prompt.describe(act, here)}\" on this same screen. Try something else." }
         if (tries >= 3) return question("I keep trying “${Prompt.describe(act, here)}” and it is not helping. What should I do instead?")

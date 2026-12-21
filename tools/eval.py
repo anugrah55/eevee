@@ -62,10 +62,12 @@ def run(task, fresh):
     end = time.time() + 75
     while time.time() < end:
         out = [l for l in adb("logcat", "-d", "-v", "raw", "-s", "EeveeEval").splitlines() if l.startswith("{")]
-        if out: return json.loads(out[-1])
+        if out:
+            log = [l for l in adb("logcat", "-d", "-v", "raw", "-s", "EeveeRun").splitlines() if not l.startswith("---")]
+            return dict(json.loads(out[-1]), log=log)
         time.sleep(0.3)
     cast("UI", do="stop")
-    return dict(ok=False, gated=False, text="no result in 75 s", source="-", steps=[], question="", pointed="", gate="", first=-1, total=-1, calls=0, models=[])
+    return dict(ok=False, gated=False, text="no result in 75 s", source="-", steps=[], question="", pointed="", gate="", log=[], first=-1, total=-1, calls=0, models=[])
 
 def main():
     ids = [int(a) for a in sys.argv[1:] if a.isdigit()]
@@ -82,6 +84,7 @@ def main():
             cast("UI", do="dismiss")
             rows.append(r)
             print(f'{number:>2}.{r["run"]} {"PASS" if r["passed"] else "FAIL"} {r["source"]:<6} steps={len(r["steps"])} calls={r["calls"]} first={r["first"]}ms total={r["total"]}ms | {task}\n      {r["text"]}' + (f'\n      pointed: {r["pointed"]}' if r["pointed"] else "") + (f'\n      gate: {r["gate"]}' if r["gate"] else "") + (f'\n      asked: {r["question"]}' if r["question"] else ""), flush=True)
+            if "-v" in sys.argv or not r["passed"]: print(*["        " + l[:300] for l in r["log"]], sep="\n")
             if not r["passed"]:
                 print("      steps:", *r["steps"], sep="\n        "); print("      models:", r["models"]); print("\n".join("      " + l for l in s.splitlines()[:14]))
     ok = sum(r["passed"] for r in rows)

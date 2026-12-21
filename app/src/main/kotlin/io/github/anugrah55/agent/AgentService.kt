@@ -45,6 +45,9 @@ class AgentService : AccessibilityService() {
 
     fun look(): LiveScreen = eyes.look(activity)
 
+    /** False when Android has dropped the connection, which leaves the service running but blind. */
+    val connected: Boolean get() = serviceInfo != null
+
     /** Performs one action. Finishing, asking and highlighting belong to the run, not to the hands. */
     suspend fun perform(act: Act, live: LiveScreen): Outcome = when (act) {
         is Act.Tap -> hands.tap(live, act.id)

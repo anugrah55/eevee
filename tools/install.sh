@@ -13,6 +13,9 @@ done
 OTHERS=$(adb shell settings get secure enabled_accessibility_services | tr -d '\r' | tr ':' '\n' | grep -v -e "^$SVC$" -e '^null$' -e '^$' | paste -sd: - || true)
 # Off and on again, so Android binds the new build.
 adb shell settings put secure enabled_accessibility_services "'${OTHERS}'"
+# Turning it back on too early leaves the new service without a connection, and so blind.
+for _ in $(seq 20); do adb shell dumpsys accessibility | grep "Bound services" | grep -q "Eevee" || break; sleep 0.2; done
+sleep 0.5
 adb shell settings put secure enabled_accessibility_services "'${OTHERS:+$OTHERS:}$SVC'"
 adb shell settings put secure accessibility_enabled 1
 for _ in $(seq 20); do

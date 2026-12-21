@@ -60,6 +60,9 @@ data class Screen(
         }
     }
 
+    /** True when nothing at all can be seen, which is never a reason to guess. */
+    val isBlind: Boolean get() = pkg.isBlank() && elements.isEmpty()
+
     /** True when the list is too thin to act on, as with games, canvases and some web views. */
     val isPoor: Boolean
         get() = elements.count { (it.clickable || it.editable) && (it.label.isNotBlank() || it.viewId.isNotBlank()) } < 2
