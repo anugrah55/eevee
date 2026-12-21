@@ -208,6 +208,17 @@ class AgentTest {
         assertEquals("Wi-Fi is off, so you are not connected to a network.", result.text)
     }
 
+    @Test fun `keypad entries become single taps and a missing key is reported`() = runBlocking {
+        val pad = screen("com.calc", el(1, "button", "4"), el(2, "button", "2"), el(3, "button", "= · Calculation"))
+        model("""{"a":"keys","text":"42%"}""")
+        model("""{"a":"keys","text":"42="}""")
+        model("""{"a":"done","text":"The calculator shows it."}""")
+        val phone = Phone(pad)
+        agent(phone, Person()).run("Type forty two into the pad")
+        assertEquals(listOf<Act>(Act.Tap(1), Act.Tap(2), Act.Tap(3)), phone.did)
+        assertTrue("no keypad" in asked[1])
+    }
+
     @Test fun `an answer the screen does not show is sent back once`() = runBlocking {
         model("""{"a":"tap","id":1,"name":"="}""" + "\n" + """{"a":"done","text":"The answer is 133."}""")
         model("""{"a":"done","text":"The answer is 133."}""")

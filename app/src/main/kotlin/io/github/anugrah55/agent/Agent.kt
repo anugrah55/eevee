@@ -345,9 +345,14 @@ class Agent(
                 var here: Screen? = screen
                 val pointers = ArrayList<Pointer>()
                 val batch = ArrayList<Outcome>()
-                for (act in acts) {
+                loop@ for (given in acts) for (act in spelled(given, screen) ?: run {
                     acted++
-                    if (inbox.isNotEmpty()) { next = Next.Changed; break }
+                    note = "There is no keypad with those keys on this screen."
+                    next = Next.Look
+                    break@loop
+                }) {
+                    acted++
+                    if (inbox.isNotEmpty()) { next = Next.Changed; break@loop }
                     if (act is Act.Highlight) {
                         // Several marks can belong to one explanation, so they are drawn together at the end.
                         screen.find(act.id)?.let { pointers += Pointer(it, act.note) }
@@ -356,7 +361,7 @@ class Agent(
                     if (act is Act.Done) {
                         if (pointers.isEmpty()) next = finish(act, batch, mode)
                         else next = point(pointers, act.summary)
-                        break
+                        break@loop
                     }
                     // Numbers belong to the screen the model saw, so follow each control to where it is now.
                     val now = here ?: device.look()
@@ -365,13 +370,13 @@ class Agent(
                         note = "“${(act as? Act.Tap)?.name ?: (act as? Act.LongPress)?.name}” is not control number ${(act as? Act.Tap)?.id ?: (act as? Act.LongPress)?.id}. Copy the number and the name from the same line of the list."
                         log("$act does not match the list")
                         next = Next.Look
-                        break
+                        break@loop
                     }
                     val moved = follow(meant, screen, now)
-                    if (moved == null) { next = Next.Look; break }
+                    if (moved == null) { next = Next.Look; break@loop }
                     next = if (mode == Mode.Act) step(moved, now, batch) else guide(moved, now, mode)
                     here = null
-                    if (next != Next.Go) break
+                    if (next != Next.Go) break@loop
                 }
                 if (next == Next.Go && pointers.isNotEmpty() && inbox.isEmpty()) next = point(pointers, "")
                 reading.cancelAndJoin()
@@ -387,6 +392,12 @@ class Agent(
             }
         }
         return RunResult(false, "This took too many steps, so I stopped. The screen is as I left it.", steps)
+    }
+
+    /** A keypad entry becomes one tap for each key, so every one passes the gate by itself. */
+    private suspend fun spelled(act: Act, screen: Screen): List<Act>? {
+        if (act !is Act.Keys) return listOf(act)
+        return if (Gate.handOver(act, screen) != null) listOf(act) else Names.keys(act.text, screen)
     }
 
     /** A claim to be finished only counts when the phone has seen the last actions take effect. */

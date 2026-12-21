@@ -51,6 +51,26 @@ class NamesTest {
         assertTrue(Names.sought("brightness", "Adaptive brightness"))
     }
 
+    @Test fun `a sum is spelled key by key`() {
+        val pad = screen(*"7 4 1 C 8 5 2 0 9 6 3".split(' ').mapIndexed { i, k -> el(i + 1, "button", k) }.toTypedArray(), el(12, "button", "× · Multiplication"), el(13, "button", "÷ · Division"), el(14, "button", "= · Calculation"), el(15, "text", "3"))
+        assertEquals(listOf(11, 1, 12, 2, 5, 14), Names.keys("37 * 48=", pad)!!.map { it.id })
+        assertEquals(listOf(3, 1, 7, 9, 13, 3, 11), Names.keys("1,729/13", pad)!!.map { it.id })
+        assertNull("no such key", Names.keys("5%", pad))
+    }
+
+    @Test fun `a PIN pad is never filled in`() {
+        val pad = screen(el(1, "text", "Enter your PIN"), el(2, "button", "1"), el(3, "button", "2"))
+        assertTrue(Gate.handOver(Act.Keys("12"), pad) != null)
+        assertTrue(Gate.handOver(Act.Tap(2), pad) != null)
+        assertNull("a calculator is fine", Gate.handOver(Act.Keys("12"), keys))
+    }
+
+    @Test fun `backspace deletes nothing that matters`() {
+        val key = el(1, "item", "Backspace").copy(viewId = "calc_handle_btn_delete")
+        assertNull(Gate.check(Act.Tap(1), screen(key)))
+        assertTrue("an icon named delete still asks", Gate.check(Act.Tap(1), screen(el(1, "button", "").copy(viewId = "btn_delete"))) != null)
+    }
+
     @Test fun `numbers nobody has seen are found`() {
         assertEquals(listOf("133"), Names.unseen("1729 ÷ 13 = 133.", "1147÷1 = 1,147\ndivide 1729 by 13"))
         assertEquals(emptyList<String>(), Names.unseen("You have 1,234 points.", "1234"))

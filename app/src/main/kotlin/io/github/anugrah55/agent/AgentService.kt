@@ -51,6 +51,7 @@ class AgentService : AccessibilityService() {
     /** Performs one action. Finishing, asking and highlighting belong to the run, not to the hands. */
     suspend fun perform(act: Act, live: LiveScreen): Outcome = when (act) {
         is Act.Tap -> hands.tap(live, act.id)
+        is Act.Keys -> Outcome(false, "there is no such keypad")
         is Act.TapXY -> hands.tapXY(live, act.x, act.y)
         is Act.LongPress -> hands.longPress(live, act.id)
         is Act.TypeText -> hands.type(live, act.id, act.text)

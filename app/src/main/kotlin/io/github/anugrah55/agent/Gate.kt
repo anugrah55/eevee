@@ -78,6 +78,9 @@ object Gate {
 
     /** Fields only the owner may fill. Returns what to say when handing over, or null. */
     fun handOver(act: Act, screen: Screen): String? {
+        // A PIN pad is a private field too, whichever way its digits are entered.
+        val digits = act is Act.Keys || act is Act.Tap && screen.find(act.id)?.label?.substringBefore(" · ")?.let { it.length == 1 && it[0].isDigit() } == true
+        if (digits && screen.elements.any { it.password || it.role in setOf("text", "field") && secretField.containsMatchIn(it.label) }) return "This screen wants a private code. Please enter it yourself, then tell me to carry on."
         if (act !is Act.TypeText) return null
         val field = screen.find(act.id) ?: return null
         val secret = field.password || secretField.containsMatchIn("${field.label} ${field.viewId.replace('_', ' ')}")
@@ -108,7 +111,7 @@ object Gate {
 
     private fun looksLikeButton(e: Element) = e.role == "button" || e.label.isBlank() || e.label.length <= 24
 
-    private fun isNavigation(e: Element) = e.label.lowercase() in setOf("navigate up", "back", "close", "cancel", "more options", "menu", "not now", "deny", "don't allow", "don’t allow")
+    private fun isNavigation(e: Element) = e.label.lowercase() in setOf("navigate up", "back", "close", "cancel", "more options", "menu", "backspace", "not now", "deny", "don't allow", "don’t allow")
 
     fun isSensitiveApp(pkg: String) = sensitive.containsMatchIn(pkg)
 

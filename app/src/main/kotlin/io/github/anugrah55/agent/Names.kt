@@ -28,6 +28,15 @@ object Names {
         return if (e != null && e.label.isBlank()) on(id) else null
     }
 
+    private val alike = listOf("*x×·", "/÷:", "-−–", "+＋", "=＝", ".٫")
+
+    /** The buttons that spell a text on a keypad, or null when one of the keys is not there. */
+    fun keys(text: String, screen: Screen): List<Act.Tap>? = text.filterNot { it == ' ' || it == ',' }.map { c ->
+        val same = alike.firstOrNull { c.lowercaseChar() in it } ?: c.toString()
+        val key = screen.elements.firstOrNull { e -> e.role != "text" && e.clickable && parts(e).any { it.length == 1 && it[0].lowercaseChar() in same.lowercase() } } ?: return null
+        Act.Tap(key.id)
+    }
+
     /** Whether a label is what was looked for, give or take one letter. "5 minutes" and "2 minutes" are one character apart too, so digits have to be right. */
     fun sought(wanted: String, label: String): Boolean {
         val a = Match.fold(wanted)

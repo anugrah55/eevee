@@ -12,6 +12,9 @@ sealed interface Act {
     data class LongPress(val id: Int, val name: String = "") : Act
     data class TypeText(val id: Int, val text: String) : Act
     data class Submit(val id: Int) : Act
+
+    /** Presses the keys of an on-screen keypad, one tap each. */
+    data class Keys(val text: String) : Act
     data class SetValue(val id: Int, val percent: Int) : Act
     data class Scroll(val id: Int?, val dir: Dir) : Act
 
@@ -62,6 +65,7 @@ sealed interface Act {
                 "tap_xy" -> xy(int("x"), int("y"))
                 "long_press" -> if (id != null || label != null) LongPress(id ?: 0, label.orEmpty()) else null
                 "type" -> if (id != null && json.opt("text") is String) TypeText(id, json.getString("text")) else null
+                "keys", "press" -> str("text", "keys")?.let(::Keys)
                 "submit" -> id?.let(::Submit)
                 "set", "set_value" -> int("value", "percent").let { v -> if (id != null && v != null && v in 0..100) SetValue(id, v) else null }
                 "scroll" -> dir(str("dir", "direction"))?.let { Scroll(id, it) }
