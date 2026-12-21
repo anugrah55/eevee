@@ -9,7 +9,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** In a test run nobody is asked: every confirmation is refused, which is what makes the suite safe. */
-private class TestOwner(private val session: Session) : Owner {
+private class TestOwner(private val session: Session, private val choice: Int) : Owner {
     val gates = ArrayList<Gated>()
     var question = ""
     var pointed = ""
@@ -17,7 +17,7 @@ private class TestOwner(private val session: Session) : Owner {
     override suspend fun confirm(gated: Gated): Boolean { gates += gated; return false }
     override suspend fun offer(text: String, button: String) = true
     override suspend fun ask(question: String): String? { this.question = question; return null }
-    override suspend fun choose(question: String, options: List<String>): Int? { this.question = "$question $options"; return 0 }
+    override suspend fun choose(question: String, options: List<String>): Int? { this.question = "$question $options"; return choice.coerceIn(options.indices) }
     override suspend fun highlight(marks: List<Pointer>, text: String) {
         pointed = marks.joinToString("; ") { (e, _) -> "${e.role} \"${e.label}\" ${if (e.checkable) (if (e.checked) "on" else "off") else ""}" }
         session.highlight(marks, text)
@@ -29,7 +29,7 @@ private fun run(service: AgentService, intent: Intent) {
     if (intent.getBooleanExtra("fresh", false)) service.memory.forget(task)
     // With real=true the pill asks as usual, for checking the confirmation card by hand.
     val real = intent.getBooleanExtra("real", false)
-    val owner = TestOwner(service.session)
+    val owner = TestOwner(service.session, intent.getIntExtra("pick", 0))
     service.session.submit(task, owner = if (real) service.session else owner) { result, timing ->
         val end = service.look().screen
         Log.i("EeveeEval", JSONObject().put("task", task).put("ok", result.ok).put("gated", result.gated).put("text", result.text).put("source", result.source)
@@ -102,6 +102,10 @@ class DebugReceiver : BroadcastReceiver() {
                 "stop" -> service.stopEverything("adb")
                 "yes" -> service.session.answer(true)
                 "no" -> service.session.answer(false)
+                "limits" -> Catalog.merge(service.store.secret("providers")).filter { it.usable }.forEach { p ->
+                    p.models.forEach { m -> Log.i("EeveeAct", "${m.id}: ${service.quota.left(p, m)} requests left, can send now=${service.quota.canSend(p, m, 1500)}") }
+                    Log.i("EeveeAct", "${p.name}: ${service.quota.usedToday(p)} used in 24 h")
+                }
                 "pick" -> service.session.answer(intent.getIntExtra("i", 0))
                 "forget_people" -> { service.store.putSecret(People.PICKS, ""); service.store.putSecret(People.NO_WHATSAPP, "") }
                 "state" -> Log.i("EeveeAct", "ui=${service.session.ui.value::class.simpleName} running=${service.session.running}")

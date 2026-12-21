@@ -12,7 +12,7 @@ class ScreenTest {
     private fun screen(vararg e: Element) = Screen("com.x", "X", "Main", size, e.toList())
 
     @Test fun `lines show state in brackets`() {
-        assertEquals("6 slider \"Brightness\" [71%]", el(6, "slider", "Brightness").copy(percent = 71).line(size))
+        assertEquals("6 slider \"Brightness\" [71%, adjustable]", el(6, "slider", "Brightness").copy(percent = 71).line(size))
         assertEquals("4 radio \"Dark\" [on, disabled]", el(4, "radio", "Dark").copy(checkable = true, checked = true, enabled = false).line(size))
         assertEquals("2 field \"Search\" = \"cats\" [focused]", el(2, "field", "Search").copy(editable = true, value = "cats", focused = true).line(size))
     }

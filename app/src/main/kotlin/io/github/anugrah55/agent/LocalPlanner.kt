@@ -6,7 +6,18 @@ import java.time.LocalTime
  * A plan made on the phone in under a millisecond. When [complete] is false it is only a head
  * start: the first move happens at once and the model takes over from the screen it leads to.
  */
-data class Plan(val acts: List<Act>, val complete: Boolean, val say: String = "")
+data class Plan(val acts: List<Act>, val complete: Boolean, val goals: List<Goal> = emptyList())
+
+/** One setting to bring about: a switch to be on or off, or a slider to be at a percentage. */
+data class Goal(val page: String, val name: String, val on: Boolean? = null, val percent: Int? = null) {
+    /** The row that carries this setting, by its exact name. */
+    fun row(screen: Screen): Element? = screen.elements.filter { e ->
+        val name = Match.fold(e.label.substringBefore(" · "))
+        (if (percent != null) e.percent != null && e.role == "slider" else e.checkable) && name == Match.fold(this.name)
+    }.minByOrNull { if (it.role == "switch") 1 else 0 }
+
+    fun met(e: Element) = if (percent != null) e.percent != null && kotlin.math.abs(e.percent - percent) <= 1 else e.checked == on
+}
 
 enum class Mode { Act, Guide, Read }
 
@@ -32,7 +43,17 @@ object LocalPlanner {
     fun plan(task: String): Plan? {
         val t = tidy(task)
         // Two jobs in one sentence need thinking, apart from "open YouTube and search for x".
-        return messages(t) ?: search(t) ?: alarm(t) ?: timer(t) ?: settings(t) ?: call(t) ?: maps(t) ?: open(t) ?: global(t)
+        return goals(t) ?: messages(t) ?: search(t) ?: alarm(t) ?: timer(t) ?: settings(t) ?: call(t) ?: maps(t) ?: open(t) ?: global(t)
+    }
+
+    private val plainWords = setOf("mode", "settings", "setting", "enable", "allow", "show", "turn", "with", "from", "when", "your", "this", "that", "always", "automatic", "smart", "phone", "screen", "display")
+
+    /** True when a control's name shares no telling word with what was said. */
+    fun unrelated(label: String, said: String): Boolean {
+        fun words(s: String) = Match.fold(s).split(' ').filter { it.length >= 4 && it !in plainWords }
+        val mine = words(label)
+        val theirs = Match.fold(said).split(' ')
+        return mine.isNotEmpty() && mine.none { w -> theirs.any { it.length >= 3 && (it.take(4) == w.take(4) || it == w) } }
     }
 
     /** True for "turn it on" and the like, which mean something else each time. */
@@ -49,6 +70,35 @@ object LocalPlanner {
             if (app !in setOf("all", "app", "my", "the", "phone")) return Act.OpenSettings("notifications", app)
         }
         return pages.firstOrNull { it.length > 3 && Regex("""\b${Regex.escape(it)}\b""").containsMatchIn(t) }?.let { Act.OpenSettings(it) }
+    }
+
+    /** Names people use, with the page and the name Android gives them. */
+    private val switches = mapOf(
+        "bluetooth" to ("bluetooth" to "Bluetooth"), "wifi" to ("wifi" to "Wi-Fi"), "wi-fi" to ("wifi" to "Wi-Fi"), "wi fi" to ("wifi" to "Wi-Fi"),
+        "airplane mode" to ("airplane mode" to "Airplane mode"), "flight mode" to ("airplane mode" to "Airplane mode"), "aeroplane mode" to ("airplane mode" to "Airplane mode"),
+        "location" to ("location" to "Location"), "gps" to ("location" to "Location"), "power saving" to ("power saving" to "Power saving"), "battery saver" to ("power saving" to "Power saving"),
+        "power saving mode" to ("power saving" to "Power saving"), "do not disturb" to ("do not disturb" to "Do not disturb"), "dnd" to ("do not disturb" to "Do not disturb"),
+        "adaptive brightness" to ("display" to "Adaptive brightness"), "auto brightness" to ("display" to "Adaptive brightness"), "eye comfort shield" to ("display" to "Eye comfort shield"),
+        "nfc" to ("nfc" to "NFC and contactless payments"),
+    )
+
+    /** "Turn on dark mode and set brightness to 40%". Every part has to be understood, or none is. */
+    private fun goals(t: String): Plan? {
+        val parts = t.split(Regex(""",? and then |,? and |, then |, | then """, RegexOption.IGNORE_CASE)).map(::goal)
+        if (parts.isEmpty() || parts.any { it == null } || parts.size > 4) return null
+        return Plan(listOf(Act.OpenSettings(parts[0]!!.page)), complete = false, goals = parts.filterNotNull())
+    }
+
+    private fun goal(part: String): Goal? {
+        r("""^(?:(?:set|change|turn|put|make|bring|lower|raise|increase|reduce|dim)(?: up| down)? )?(?:the |my )?(?:screen )?brightness(?: up| down)?(?: to| at)?(?: about| around| roughly)? (\d{1,3}) ?(?:%|percent)$""").find(part)?.let { m ->
+            return m.groupValues[1].toInt().takeIf { it <= 100 }?.let { Goal("display", "Brightness", percent = it) }
+        }
+        val m = r("""^(?:turn|switch) (on|off) (?:the |my )?(.+)$""").find(part)?.let { it.groupValues[2] to it.groupValues[1].equals("on", true) }
+            ?: r("""^(?:turn|switch) (?:the |my )?(.+) (on|off)$""").find(part)?.let { it.groupValues[1] to it.groupValues[2].equals("on", true) }
+            ?: r("""^(enable|disable) (?:the |my )?(.+)$""").find(part)?.let { it.groupValues[2] to it.groupValues[1].equals("enable", true) } ?: return null
+        val name = m.first.lowercase()
+        if (name in setOf("dark mode", "dark theme", "night mode")) return Goal("display", if (m.second) "Dark" else "Light", on = true)
+        return switches[name]?.let { (page, label) -> Goal(page, label, on = m.second) }
     }
 
     private fun r(p: String) = Regex(p, RegexOption.IGNORE_CASE)

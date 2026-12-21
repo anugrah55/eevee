@@ -73,6 +73,10 @@ class Eyes(private val service: AccessibilityService) {
         var checkable = node.isCheckable
         var checked = isChecked(node)
         var owner: Draft? = null
+
+        /** Plain cells inside this one, such as the days of a month. */
+        val cells = ArrayList<Draft>()
+        var cell = false
     }
 
     private inner class Walk(private val size: Box) {
@@ -114,8 +118,10 @@ class Eyes(private val service: AccessibilityService) {
                     else -> draft
                 }
             } else if (words.isNotEmpty() && !box.isEmpty) {
-                if (owner != null) owner.words += words
-                else drafts += Draft(node, "text", box).also { it.words += words }
+                if (owner != null) {
+                    owner.words += words
+                    if (node.childCount == 0) owner.cells += Draft(node, "item", box).also { it.words += words; it.cell = true; drafts += it }
+                } else drafts += Draft(node, "text", box).also { it.words += words }
             }
             for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it, next, depth + 1) }
         }
@@ -125,7 +131,11 @@ class Eyes(private val service: AccessibilityService) {
             val seen = HashSet<Pair<String, Box>>()
             val elements = ArrayList<Element>()
             val scrollers = drafts.filter { it.node.isScrollable }
+            // Many cells of one size are a grid, like a calendar, where each cell is its own target. Otherwise they only caption their row.
+            val grids = drafts.filter { Grid.isGrid(it.cells.map(Draft::box)) }.toSet()
+            val shown = grids.flatMapTo(HashSet()) { it.cells }
             for (d in drafts) {
+                if (d.cell && d !in shown || d in grids) continue
                 val n = d.node
                 val password = n.isPassword
                 val limit = if (d.role == "text") MAX_TEXT else MAX_LABEL
@@ -183,7 +193,7 @@ class Eyes(private val service: AccessibilityService) {
                     size = size,
                     elements = elements,
                     keyboardOpen = keyboard,
-                    hidden = (drafts.size - MAX_ELEMENTS).coerceAtLeast(0),
+                    hidden = (drafts.count { !it.cell || it in shown } - MAX_ELEMENTS).coerceAtLeast(0),
                 ),
                 nodes,
                 windowId,

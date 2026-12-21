@@ -89,6 +89,10 @@ class Agent(
     private var note = ""
     private var wantsPhoto = false
 
+    /** Everything the owner has said in this run. */
+    private var words = ""
+    private val strangers = HashSet<String>()
+
     /** The last action, if the phone has seen it take effect. */
     private var confirmed: Act? = null
 
@@ -108,6 +112,7 @@ class Agent(
     }
 
     suspend fun run(task: String): RunResult {
+        words = listOfNotNull(task, earlier?.task, earlier?.answer).joinToString("\n")
         if (see() == null) return blind()
         val mode = LocalPlanner.mode(task)
         if (mode == Mode.Guide) heading(task)?.let { return it }
@@ -191,7 +196,51 @@ class Agent(
                 return null
             }
         }
-        return if (plan.complete && !last.contains("not confirmed") && !last.contains("Set its date")) RunResult(true, last.sentence(), steps, source = "local") else null
+        if (plan.goals.isNotEmpty()) return reach(plan.goals)
+        return if (plan.complete && !last.contains("not confirmed")) RunResult(true, last.sentence(), steps, source = "local") else null
+    }
+
+    /** Brings each setting about and checks it on the screen. Null hands over to the model with what is known. */
+    private suspend fun reach(goals: List<Goal>): RunResult? {
+        val said = ArrayList<String>()
+        var page = goals[0].page
+        for (goal in goals) {
+            if (goal.page != page) {
+                page = goal.page
+                val open = Act.OpenSettings(page)
+                if (step(open, null) != Next.Go || !appeared(open)) return null
+            }
+            var screen = see() ?: return blind()
+            var row = goal.row(screen)
+            if (row == null) {
+                if (step(Act.Find(goal.name), screen) == Next.Changed) return null
+                screen = see() ?: return blind()
+                row = goal.row(screen)
+            }
+            if (row == null) {
+                val before = if (said.isEmpty()) "" else said.joinToString(". ") + ". "
+                return RunResult(false, "$before“${goal.name}” is not in the list I can read. Android hides some controls from apps like me. Look for it on this page and change it yourself.", steps, source = "local")
+            }
+            if (!goal.met(row)) {
+                if (!row.enabled) { note = "“${goal.name}” is [disabled] on this page. Find out why and tell the owner."; return null }
+                val act = if (goal.percent != null) Act.SetValue(row.id, goal.percent) else Act.Tap(row.id)
+                when (val next = step(act, screen)) {
+                    is Next.End -> return next.result.copy(source = "local")
+                    Next.Changed -> return null
+                    else -> if (steps.last().result.startsWith(FAILED)) return null
+                }
+            }
+            // A radio such as Wi-Fi takes a moment to follow its switch.
+            var now: Element? = null
+            for (i in 0 until 15) {
+                now = goal.row(device.look())
+                if (now != null && goal.met(now)) break
+                delay(120)
+            }
+            if (now == null || !goal.met(now)) { note = "“${goal.name}” was changed, but the screen does not show it yet. Check it."; return null }
+            said += if (goal.percent != null) "${goal.name} is at ${now.percent}%" else if (goal.name in setOf("Dark", "Light")) "${goal.name} mode is on" else "${goal.name} is ${if (goal.on == true) "on" else "off"}"
+        }
+        return RunResult(true, said.joinToString(". ").sentence(), steps, source = "local")
     }
 
     /** Opening something is not the same as seeing it, because an offer or a dialog can be in the way. */
@@ -239,6 +288,7 @@ class Agent(
                 task += "\nThe owner added while you worked: $said"
                 steps += Step("The owner said: $said", "")
                 steered = true
+                words += "\n$said"
                 if (LocalPlanner.mode(said) == Mode.Act) mode = Mode.Act
                 seen.clear()
             }
@@ -336,7 +386,7 @@ class Agent(
     private suspend fun guide(act: Act, screen: Screen, mode: Mode): Next = when {
         act is Act.LookCloser -> Next.Look.also { wantsPhoto = true }
         mode == Mode.Read -> Next.Look.also { note = "Only answer the question. Do not operate the phone." }
-        act is Act.Scroll -> perform(act, screen).let { Next.Look }
+        act is Act.Scroll || act is Act.Find -> perform(act, screen).let { Next.Look }
         act is Act.OpenSettings || act is Act.OpenApp -> {
             val what = Prompt.describe(act, screen)
             val from = timing.now()
@@ -378,7 +428,12 @@ class Agent(
         if (tries >= 3) return question("I keep trying “${Prompt.describe(act, here)}” and it is not helping. What should I do instead?")
 
         Gate.handOver(act, here)?.let { return question(it) }
-        val gated = Gate.check(act, here)
+        val other = otherSwitch(act, here)
+        if (other != null && strangers.add(other)) {
+            note = "“$other” is not what the owner asked for, so it was not touched. If the right control is not here, use find, or tell the owner."
+            return Next.Look
+        }
+        val gated = Gate.check(act, here) ?: other?.let { Gated("Change “$it”?", listOf("You asked: ${words.lines().first().take(120)}", "This switch has another name, so please check."), "Change it") }
         var gatedAct = act
         if (gated != null) {
             val from = timing.now()
@@ -388,7 +443,7 @@ class Agent(
             if (!yes) return Next.End(RunResult(false, "Stopped before “${gated.button}”. Nothing was done.", steps, gated = true))
             // The screen may have changed while the question was open. A yes only covers what was shown.
             val after = device.look()
-            gatedAct = follow(act, here, after)?.takeIf { Gate.check(it, after) == gated } ?: return Next.Look.also { note = "The screen changed before it could be confirmed. Look again." }
+            gatedAct = follow(act, here, after)?.takeIf { other != null || Gate.check(it, after) == gated } ?: return Next.Look.also { note = "The screen changed before it could be confirmed. Look again." }
             perform(gatedAct, after, batch)
             return Next.Look
         }
@@ -401,6 +456,13 @@ class Agent(
         }
         val outcome = perform(gatedAct, here, batch)
         return if (outcome.ok) Next.Go else Next.Look
+    }
+
+    /** Names a settings switch that shares no word with anything the owner said. Models reach for a similar one when the right one is missing. */
+    private fun otherSwitch(act: Act, screen: Screen): String? {
+        val e = (act as? Act.Tap)?.let { screen.find(it.id) } ?: return null
+        if (!e.checkable || !(screen.pkg.endsWith(".settings") || screen.pkg == "com.samsung.android.lool")) return null
+        return e.label.substringBefore(" · ").takeIf { LocalPlanner.unrelated(it, words) }
     }
 
     private suspend fun perform(act: Act, screen: Screen, batch: MutableList<Outcome>? = null): Outcome {
@@ -437,6 +499,7 @@ class Agent(
         timing.waited += timing.now() - from
         if (answer.isNullOrBlank()) return Next.End(RunResult(false, "Stopped while waiting for your answer.", steps))
         steps += Step("Asked the owner: $text", "The owner said: $answer")
+        words += "\n$answer"
         seen.clear()
         return Next.Look
     }
@@ -456,7 +519,7 @@ class Agent(
             return when (act) {
                 is Act.Search -> written(act.query)
                 is Act.Maps -> written(act.query)
-                is Act.OpenSettings -> "settings" in screen.pkg && screen.elements.size > 1
+                is Act.OpenSettings -> "launcher" !in screen.pkg && screen.elements.size > 1
                 is Act.OpenApp -> screen.elements.size > 1 && (Match.score(act.name, screen.appName) > 0 || "launcher" !in screen.pkg)
                 else -> true
             }

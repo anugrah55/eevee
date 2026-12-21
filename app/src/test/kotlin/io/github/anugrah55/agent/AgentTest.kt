@@ -197,6 +197,63 @@ class AgentTest {
         assertTrue(result.ok)
     }
 
+    private fun row(id: Int, label: String, on: Boolean) = el(id, "item", label).copy(checkable = true, checked = on, pkg = "com.android.settings")
+
+    @Test fun `plain settings need no model`() = runBlocking {
+        fun page(light: Boolean, percent: Int) = Screen("com.android.settings", "Settings", "", size, listOf(row(1, "Light", light), row(2, "Dark", !light), el(3, "slider", "Brightness").copy(percent = percent)))
+        lateinit var phone: Phone
+        phone = Phone(page(true, 58)) {
+            when (it) { is Act.Tap -> phone.now = page(false, 58); is Act.SetValue -> phone.now = page(false, 41); else -> Unit }
+            Outcome(true)
+        }
+        val result = agent(phone, Person()).run("Turn on dark mode and set brightness to about 40%")
+        assertEquals(listOf(Act.OpenSettings("display"), Act.Tap(2), Act.SetValue(3, 40)), phone.did)
+        assertEquals("Dark mode is on. Brightness is at 41%.", result.text)
+        assertEquals(0, asked.size)
+    }
+
+    @Test fun `a setting that is already right is left alone`() = runBlocking {
+        val phone = Phone(Screen("com.android.settings", "Settings", "", size, listOf(row(1, "Bluetooth · On", true), el(2, "text", "Devices"))))
+        assertEquals("Bluetooth is on.", agent(phone, Person()).run("turn on bluetooth").text)
+        assertEquals(listOf<Act>(Act.OpenSettings("bluetooth")), phone.did)
+    }
+
+    @Test fun `a hidden switch is reported and nothing else is touched`() = runBlocking {
+        val phone = Phone(Screen("com.android.settings", "Settings", "", size, listOf(row(1, "Eye comfort shield", true), el(2, "text", "Display")))) { if (it is Act.Find) Outcome(false, "nowhere") else Outcome(true) }
+        val result = agent(phone, Person()).run("Turn off adaptive brightness")
+        assertFalse(result.ok)
+        assertTrue("Adaptive brightness" in result.text)
+        assertTrue(phone.did.none { it is Act.Tap })
+        assertEquals(0, asked.size)
+    }
+
+    @Test fun `half understood requests go to the model`() {
+        assertTrue(LocalPlanner.plan("turn on dark mode and text mum")?.goals.orEmpty().isEmpty())
+        assertEquals(2, LocalPlanner.plan("turn off wifi and turn on bluetooth")!!.goals.size)
+        assertEquals(Goal("display", "Light", on = true), LocalPlanner.plan("turn dark mode off")!!.goals.single())
+    }
+
+    @Test fun `a switch with another name is never flipped in place of the one asked for`() = runBlocking {
+        val page = Screen("com.android.settings", "Settings", "", size, listOf(el(1, "text", "Display"), el(2, "switch", "Eye comfort shield")))
+        model("""{"a":"tap","id":2}""")
+        model("""{"a":"tap","id":2}""")
+        val phone = Phone(page)
+        val person = Person(yes = false)
+        val result = agent(phone, person).run("Stop the light from changing by itself")
+        assertEquals(emptyList<Act>(), phone.did.filterIsInstance<Act.Tap>())
+        assertTrue("not what the owner asked for" in asked[1])
+        assertEquals("the second try needs a yes", "Change it", person.confirmed.single().button)
+        assertTrue(result.gated)
+    }
+
+    @Test fun `related names pass`() {
+        assertFalse(LocalPlanner.unrelated("Allow notifications", "turn off Instagram notifications"))
+        assertFalse(LocalPlanner.unrelated("Dark", "turn on dark mode"))
+        assertFalse(LocalPlanner.unrelated("Wi-Fi", "disconnect from the internet"))
+        assertFalse(LocalPlanner.unrelated("Use location", "turn off location"))
+        assertTrue(LocalPlanner.unrelated("Eye comfort shield", "turn off adaptive brightness"))
+    }
+
     @Test fun `a note is kept for later steps`() = runBlocking {
         model("""{"a":"note","text":"the price is 499"}""", """{"a":"tap","id":1}""")
         model("""{"a":"done","text":"ok"}""")

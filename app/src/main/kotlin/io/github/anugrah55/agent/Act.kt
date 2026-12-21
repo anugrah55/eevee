@@ -13,6 +13,9 @@ sealed interface Act {
     data class Submit(val id: Int) : Act
     data class SetValue(val id: Int, val percent: Int) : Act
     data class Scroll(val id: Int?, val dir: Dir) : Act
+
+    /** Scrolls through the list until something with this name shows up. */
+    data class Find(val text: String) : Act
     data class Swipe(val x1: Int, val y1: Int, val x2: Int, val y2: Int) : Act
     data object Back : Act
     data object Home : Act
@@ -59,6 +62,7 @@ sealed interface Act {
                 "submit" -> id?.let(::Submit)
                 "set", "set_value" -> int("value", "percent").let { v -> if (id != null && v != null && v in 0..100) SetValue(id, v) else null }
                 "scroll" -> dir(str("dir", "direction"))?.let { Scroll(id, it) }
+                "find" -> str("text", "name")?.let(::Find)
                 "swipe" -> {
                     val p = listOf(int("x1"), int("y1"), int("x2"), int("y2"))
                     if (p.all { it != null && it in 0..1000 }) Swipe(p[0]!!, p[1]!!, p[2]!!, p[3]!!) else null

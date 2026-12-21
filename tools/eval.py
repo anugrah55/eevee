@@ -54,7 +54,9 @@ TASKS = [
     (13, "Where do I change the brightness?", page("android.settings.DISPLAY_SETTINGS"), lambda r, s: r["ok"] and "slider" in r["pointed"]),
     (14, "Open the Clock app and show me the stopwatch", home, saw("clockpackage", r"stopwatch")),
     (15, "Open Chrome and go to example.com", home, saw(r"com\.android\.chrome", "example")),
-    (16, "Turn off adaptive brightness", home, saw(r'"Adaptive brightness.*\[off')),
+    (16, "Turn off adaptive brightness", home, lambda r, s: not r["ok"] and "Adaptive brightness" in r["text"] and saw(r'switch "Eye comfort shield" \[on')(r, s)),
+    (17, "Turn off Bluetooth", home, saw(r'"Bluetooth.*\[off')),
+    (18, "Turn on Bluetooth", home, saw(r'"Bluetooth.*\[on')),
 ]
 
 def run(task, fresh):

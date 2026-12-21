@@ -7,7 +7,9 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.math.abs
@@ -32,14 +34,34 @@ class Hands(private val service: AgentService) {
         if (!e.enabled) return Outcome(false, "${e.name()} is disabled")
         onTouch(e.box.centerX, e.box.centerY, e.box.centerX, e.box.centerY)
         val before = live.screen.fingerprint
-        val clicked = generateSequence(node) { it.parent }.take(4).firstOrNull { it.isClickable }
+        // A big clickable parent of a small cell is the whole grid, and a click on that says nothing about the cell.
+        val clicked = generateSequence(node) { it.parent }.take(4).firstOrNull { it.isClickable }?.takeIf { it === node || area(it) < e.box.area * 6 }
         if (clicked != null && didSomething(before) { clicked.performAction(AccessibilityNodeInfo.ACTION_CLICK) }) {
             return Outcome(true, verified = flipped(node, e))
         }
         // Some apps ignore the click action, so touch the spot like a finger would.
-        if (didSomething(before) { touch(e.box.centerX, e.box.centerY, TAP_MS) }) return Outcome(true, verified = flipped(node, e))
+        val spot = settled(node, e.box) ?: return Outcome(false, "${e.name()} moved away")
+        if (didSomething(before) { touch(spot.centerX, spot.centerY, TAP_MS) }) return Outcome(true, verified = flipped(node, e))
         return Outcome(false, "tapped ${e.name()} but nothing changed")
     }
+
+    /** Where the element comes to rest. A dialog that is still sliding in would put the finger on its neighbour. */
+    private suspend fun settled(node: AccessibilityNodeInfo, first: Box): Box? {
+        delay((service.windowAt + SLIDE_MS - SystemClock.uptimeMillis()).coerceIn(0, SLIDE_MS))
+        var last = first
+        repeat(12) {
+            delay(32)
+            if (!node.refresh() || !node.isVisibleToUser) return null
+            val r = android.graphics.Rect().also(node::getBoundsInScreen)
+            val now = Box(r.left, r.top, r.right, r.bottom)
+            // The first box is cut to the screen, so only the middle is compared.
+            if (now.centerX == last.centerX && now.centerY == last.centerY) return now
+            last = now
+        }
+        return last
+    }
+
+    private fun area(node: AccessibilityNodeInfo) = android.graphics.Rect().also(node::getBoundsInScreen).let { it.width().toLong() * it.height() }
 
     /** True when a switch, radio or tick box now shows the opposite of what it showed before. */
     private fun flipped(node: AccessibilityNodeInfo, e: Element): Boolean {
@@ -85,7 +107,9 @@ class Hands(private val service: AgentService) {
         if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return Outcome(false, "${e.name()} did not accept text")
         repeat(10) {
             node.refresh()
-            if (node.text?.toString()?.trim().orEmpty().equals(text.trim(), ignoreCase = true)) return Outcome(true, verified = true)
+            val shown = node.text?.toString()?.trim().orEmpty()
+            // Samsung's time wheel says "30, Minute" for a typed 30.
+            if (shown.equals(text.trim(), ignoreCase = true) || shown.startsWith(text.trim() + ", ")) return Outcome(true, verified = true)
             delay(40)
         }
         return Outcome(true, "typed, but the field now shows \"${node.text?.take(60) ?: ""}\"")
@@ -168,6 +192,31 @@ class Hands(private val service: AgentService) {
         return if (moved) Outcome(true) else Outcome(false, "it does not scroll ${dir.name.lowercase()} any further")
     }
 
+    /** One look and one scroll at a time, first down and then back up, without a model call for each. */
+    suspend fun find(start: LiveScreen, text: String): Outcome {
+        // The whole name has to be there. "Brightness" is not "Adaptive brightness".
+        val wanted = Match.fold(text)
+        fun LiveScreen.hit() = screen.elements.firstOrNull { e -> e.role != "list" && Match.fold(e.label).let { wanted in it || wanted.length >= 6 && Match.distance(wanted, Match.fold(e.label.substringBefore(" · "))) <= 1 } }
+        var live = start
+        live.hit()?.let { return Outcome(true, "“${it.label.take(60)}” is on the screen") }
+        for (dir in listOf(Dir.Down, Dir.Up)) {
+            for (turn in 0 until 14) {
+                currentCoroutineContext().ensureActive()
+                val before = live.screen.fingerprint
+                if (!scroll(live, null, dir).ok) break
+                var now = service.look()
+                for (i in 0 until 8) { if (now.screen.fingerprint != before) break; delay(40); now = service.look() }
+                live = now
+                if (now.screen.fingerprint == before) break
+                if (now.hit() != null) {
+                    delay(250) // Lets the list come to rest, so that its numbers hold.
+                    service.look().hit()?.let { return Outcome(true, "“${it.label.take(60)}” is on the screen now") }
+                }
+            }
+        }
+        return Outcome(false, "“$text” is nowhere in this list, from top to bottom. Android may be hiding it from you. Do not use another control in its place")
+    }
+
     suspend fun swipe(live: LiveScreen, a: Act.Swipe): Outcome {
         val s = live.screen.size
         fun px(v: Int) = s.left + s.width * v / 1000
@@ -210,7 +259,8 @@ class Hands(private val service: AgentService) {
     private fun missing(id: Int) = Outcome(false, "element $id is not on this screen")
 
     companion object {
-        private const val TAP_MS = 60L
+        private const val SLIDE_MS = 380L
+        const val TAP_MS = 60L
         private const val LONG_MS = 650L
         private const val SWIPE_MS = 260L
         private const val REACT_MS = 450L

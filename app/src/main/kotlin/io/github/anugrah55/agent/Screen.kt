@@ -97,7 +97,7 @@ fun Element.line(screen: Box): String = buildString {
     }
     if (editable && value.isNotBlank()) append(" = \"").append(value.replace('"', '\'')).append('"')
     val flags = buildList {
-        if (percent != null) add("$percent%")
+        if (percent != null) add("$percent%" + if (role == "slider" && enabled) ", adjustable" else "")
         if (checkable) add(if (checked) "on" else "off")
         if (selected && !checkable) add("selected")
         if (focused && editable) add("focused")

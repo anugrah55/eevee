@@ -57,6 +57,7 @@ class AgentService : AccessibilityService() {
         is Act.Submit -> hands.submit(live, act.id)
         is Act.SetValue -> hands.setValue(live, act.id, act.percent)
         is Act.Scroll -> hands.scroll(live, act.id, act.dir)
+        is Act.Find -> hands.find(live, act.text)
         is Act.Swipe -> hands.swipe(live, act)
         Act.Back -> hands.global(GLOBAL_ACTION_BACK)
         Act.Home -> hands.global(GLOBAL_ACTION_HOME)
@@ -136,6 +137,10 @@ class AgentService : AccessibilityService() {
         }
     }
 
+    /** When a window or dialog last opened. While it slides in, its controls already report where they will end up. */
+    var windowAt = 0L
+        private set
+
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val pkg = event.packageName?.toString() ?: return
         // Our own pill and marks must not look like the app reacting.
@@ -144,6 +149,7 @@ class AgentService : AccessibilityService() {
         eventCount++
         DebugHooks.event(event)
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            windowAt = lastEventAt
             val name = event.className?.toString().orEmpty()
             if (isActivity(pkg, name)) activity = name
         }

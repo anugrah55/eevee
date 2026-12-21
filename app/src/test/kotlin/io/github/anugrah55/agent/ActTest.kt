@@ -2,7 +2,9 @@ package io.github.anugrah55.agent
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
@@ -31,6 +33,11 @@ class ActTest {
         assertEquals(LocalDate.of(2026, 12, 25), Shortcuts.wantedDate("friday", tue))
         assertEquals(tue, Shortcuts.wantedDate("tue", tue))
         assertNull(Shortcuts.wantedDate("", tue))
+        val night = tue.atTime(3, 48)
+        assertTrue("6:30 is still to come today", Shortcuts.smallHours("tomorrow", night, java.time.LocalTime.of(6, 30)))
+        assertFalse("2:00 has passed", Shortcuts.smallHours("tomorrow", night, java.time.LocalTime.of(2, 0)))
+        assertFalse(Shortcuts.smallHours("tomorrow", tue.atTime(14, 0), java.time.LocalTime.of(18, 0)))
+        assertFalse(Shortcuts.smallHours("", night, java.time.LocalTime.of(6, 30)))
     }
 }
 

@@ -87,11 +87,19 @@ class Shortcuts(private val service: AgentService) {
         val now = LocalDateTime.now()
         val time = LocalTime.of(act.hour, act.minute)
         val next = if (time > now.toLocalTime()) now.toLocalDate() else now.toLocalDate().plusDays(1)
-        val wanted = wantedDate(act.day, now.toLocalDate()) ?: next
+        var wanted = wantedDate(act.day, now.toLocalDate()) ?: next
+        if (smallHours(act.day, now, time)) {
+            val picked = pickedDay ?: return Outcome(false, choice = Choice(
+                "It is already past midnight. Which day do you mean?",
+                listOf("Today, ${now.format(WEEKDAY)}, in ${span(now, LocalDateTime.of(next, time))}", now.plusDays(1).format(WEEKDAY)),
+            ) { pickedDay = now.toLocalDate().plusDays(it.toLong()) })
+            pickedDay = null
+            wanted = picked
+        }
+        if (wanted < next) return Outcome(false, "$time has already passed on that day. Ask the owner which day they mean")
         if (wanted != next) {
-            // Android's alarm link can only name a time, so another date has to be picked in the clock app.
-            val opened = start(alarmIntent(act, skipUi = false), "")
-            return opened.copy(note = "the clock app is open on a new alarm at $time. Set its date to $wanted there, then save it")
+            return ClockEditor(service).add(time, wanted)
+                ?: Outcome(false, "this clock app has to be set by hand. Open its alarms, add a new alarm for $time, set its date to $wanted, check both and save. Do not change another alarm")
         }
         val sent = start(alarmIntent(act, skipUi = true), "")
         if (!sent.ok) return sent
@@ -105,6 +113,13 @@ class Shortcuts(private val service: AgentService) {
             }
         }
         return Outcome(true, "$label, but another alarm rings first so it is not confirmed yet")
+    }
+
+    private var pickedDay: LocalDate? = null
+
+    private fun span(from: LocalDateTime, to: LocalDateTime): String {
+        val m = java.time.Duration.between(from, to).toMinutes() + 1
+        return listOfNotNull("${m / 60} h".takeIf { m >= 60 }, "${m % 60} min".takeIf { m % 60 > 0 }).joinToString(" ")
     }
 
     private fun alarmIntent(act: Act.SetAlarm, skipUi: Boolean) = Intent(AlarmClock.ACTION_SET_ALARM)
@@ -180,7 +195,7 @@ class Shortcuts(private val service: AgentService) {
 
     private fun view(url: String, pkg: String, note: String): Outcome = start(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(pkg), note)
 
-    private fun start(intent: Intent, note: String): Outcome = runCatching {
+    fun start(intent: Intent, note: String): Outcome = runCatching {
         service.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         Outcome(true, note)
     }.getOrElse { Outcome(false, "this phone has no app for that") }
@@ -216,6 +231,11 @@ class Shortcuts(private val service: AgentService) {
         )
 
         /** Null means the next time the clock shows that hour. */
+        private val WEEKDAY = DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.ENGLISH)
+
+        /** After midnight, "tomorrow at 6:30" often means the morning that is about to come. */
+        fun smallHours(day: String, now: LocalDateTime, time: LocalTime) = day == "tomorrow" && now.hour < 5 && time > now.toLocalTime()
+
         fun wantedDate(day: String, today: LocalDate): LocalDate? = when (day) {
             "" -> null
             "today", "tonight" -> today
