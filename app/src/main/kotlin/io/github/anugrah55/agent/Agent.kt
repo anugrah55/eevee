@@ -96,6 +96,9 @@ class Agent(
     private var words = ""
     private val strangers = HashSet<String>()
 
+    /** The last thing the owner said yes to, once it has been done. */
+    private var granted: Gated? = null
+
     /** An answer with numbers that were never on the screen is sent back once. */
     private var challenged = false
 
@@ -482,6 +485,8 @@ class Agent(
         val gated = Gate.check(act, here) ?: other?.let { Gated("Change “$it”?", listOf("You asked: ${words.lines().first().take(120)}", "This switch has another name, so please check."), "Change it") }
         var gatedAct = act
         if (gated != null) {
+            // The owner has just agreed to exactly this and it was done. Asking again invites sending twice.
+            if (gated == granted) return Next.End(RunResult(true, "Done. ${steps.last().what.sentence()}", steps))
             val from = timing.now()
             val yes = owner.confirm(gated)
             timing.waited += timing.now() - from
@@ -490,7 +495,7 @@ class Agent(
             // The screen may have changed while the question was open. A yes only covers what was shown.
             val after = device.look()
             gatedAct = follow(act, here, after)?.takeIf { other != null || Gate.check(it, after) == gated } ?: return Next.Look.also { note = "The screen changed before it could be confirmed. Look again." }
-            perform(gatedAct, after, batch)
+            if (perform(gatedAct, after, batch).ok) granted = gated
             return Next.Look
         }
         if (settings().stepByStep) {

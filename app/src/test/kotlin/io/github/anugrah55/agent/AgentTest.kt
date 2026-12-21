@@ -219,6 +219,17 @@ class AgentTest {
         assertTrue("no keypad" in asked[1])
     }
 
+    @Test fun `a confirmed press is not asked for twice`() = runBlocking {
+        val page = screen("com.browser", el(1, "button", "Send"), el(2, "text", "Hello"))
+        repeat(2) { model("""{"a":"tap","id":1,"name":"Send"}""") }
+        val phone = Phone(page)
+        val person = Person(yes = true)
+        val result = agent(phone, person).run("Press the send button")
+        assertEquals(1, person.confirmed.size)
+        assertEquals(1, phone.did.size)
+        assertTrue(result.ok)
+    }
+
     @Test fun `an answer the screen does not show is sent back once`() = runBlocking {
         model("""{"a":"tap","id":1,"name":"="}""" + "\n" + """{"a":"done","text":"The answer is 133."}""")
         model("""{"a":"done","text":"The answer is 133."}""")

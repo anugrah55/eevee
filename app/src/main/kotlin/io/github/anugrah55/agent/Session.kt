@@ -114,7 +114,7 @@ class Session(private val service: AgentService) : Owner {
     /** True while Eevee's own app is in front, where the pill would only cover its buttons. */
     val inOwnApp = kotlinx.coroutines.flow.MutableStateFlow(false)
 
-    fun listen(audio: android.content.Intent.() -> Unit = {}) {
+    fun listen() {
         if (running) return
         _ui.value = Ui.Listening()
         service.scope.launch(Dispatchers.IO) { router.warm() }
@@ -130,7 +130,7 @@ class Session(private val service: AgentService) : Owner {
             override fun ended(soFar: String, quietAt: Long) { DebugHooks.log("speech ended “$soFar”, quiet for ${SystemClock.uptimeMillis() - quietAt}ms") }
             override fun finished(text: String, quietAt: Long) { DebugHooks.log("heard “$text”, ${SystemClock.uptimeMillis() - quietAt}ms after the last sound"); spoken = true; submit(text, quietAt) }
             override fun failed(message: String) { _ui.value = Ui.Result(false, message) }
-        }, audio)
+        })
     }
 
     /** After an answer to a spoken task, listens a little longer for the next one. */

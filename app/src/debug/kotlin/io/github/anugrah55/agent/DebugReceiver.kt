@@ -75,27 +75,11 @@ class DebugReceiver : BroadcastReceiver() {
             "eevee.RUN" -> run(service, intent)
             // Plays a recording into the recogniser at the speed it was spoken, so speech can be timed without a voice.
             "eevee.SAY" -> {
-                val file = java.io.File(service.filesDir, "say.pcm")
-                val pipe = android.os.ParcelFileDescriptor.createPipe()
-                service.session.listen {
-                    putExtra(android.speech.RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe[0])
-                    putExtra(android.speech.RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
-                    putExtra(android.speech.RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, android.media.AudioFormat.ENCODING_PCM_16BIT)
-                    putExtra(android.speech.RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, 16000)
-                }
-                Thread {
-                    runCatching {
-                        android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]).use { out ->
-                            val sound = file.readBytes()
-                            var at = 0
-                            while (at < sound.size) { val n = minOf(3200, sound.size - at); out.write(sound, at, n); at += n; Thread.sleep(100) }
-                            Log.i("EeveeRun", "recording ended")
-                            val silence = ByteArray(3200)
-                            repeat(40) { out.write(silence); Thread.sleep(100) }
-                        }
-                    }
-                }.start()
+                DebugHooks.queued = "say.pcm"
+                service.session.listen()
             }
+            // The next time a card listens, it hears this recording instead of the microphone.
+            "eevee.NEXT" -> { DebugHooks.queued = "next.pcm" }
             "eevee.UI" -> when (intent.getStringExtra("do")) {
                 "begin" -> service.begin()
                 "type" -> service.session.type()

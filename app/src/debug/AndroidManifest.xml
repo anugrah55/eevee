@@ -11,6 +11,7 @@
                 <action android:name="eevee.ACT" />
                 <action android:name="eevee.RAW" />
                 <action android:name="eevee.SAY" />
+                <action android:name="eevee.NEXT" />
                 <action android:name="eevee.CACHE" />
                 <action android:name="eevee.KEY" />
                 <action android:name="eevee.RUN" />

@@ -35,18 +35,18 @@ class Voice(private val service: AgentService) {
     /** True when speech never leaves the phone. */
     val onDevice: Boolean get() = SpeechRecognizer.isOnDeviceRecognitionAvailable(service)
 
-    fun listen(listener: Listener, audio: Intent.() -> Unit = {}) {
+    fun listen(listener: Listener) {
         val closing = recognizer != null || SystemClock.uptimeMillis() - releasedAt < SETTLE_MS
         cancel()
         val mine = ++turn
         // The recogniser drops a new listener that arrives while the last one is still closing.
-        if (closing) service.scope.launch { delay(SETTLE_MS); if (turn == mine) begin(listener, audio, retry = true) } else begin(listener, audio, retry = true)
+        if (closing) service.scope.launch { delay(SETTLE_MS); if (turn == mine) begin(listener, retry = true) } else begin(listener, retry = true)
     }
 
     private var turn = 0
     private var releasedAt = 0L
 
-    private fun begin(listener: Listener, audio: Intent.() -> Unit, retry: Boolean) {
+    private fun begin(listener: Listener, retry: Boolean) {
         val mine = turn
         if (!service.has(Manifest.permission.RECORD_AUDIO)) return listener.failed("Allow the microphone in Eevee to speak tasks.")
         val local = onDevice
@@ -99,7 +99,7 @@ class Voice(private val service: AgentService) {
                 DebugHooks.log("speech error $error")
                 when {
                     retry && words.isBlank() && error in setOf(SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_SERVER_DISCONNECTED, SpeechRecognizer.ERROR_RECOGNIZER_BUSY) ->
-                        service.scope.launch { delay(SETTLE_MS); if (turn == mine) begin(listener, audio, retry = false) }
+                        service.scope.launch { delay(SETTLE_MS); if (turn == mine) begin(listener, retry = false) }
                     // The words often arrive even when the recogniser gives up at the end.
                     words.isNotBlank() && error in setOf(SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT, SpeechRecognizer.ERROR_CLIENT) -> listener.finished(words, quietAt)
                     error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> listener.failed("I didn't hear anything.")
@@ -110,7 +110,7 @@ class Voice(private val service: AgentService) {
             }
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
-        r.startListening(request().apply { if (local && Build.VERSION.SDK_INT >= 33) putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, hints()) }.apply(audio))
+        r.startListening(request().apply { if (local && Build.VERSION.SDK_INT >= 33) putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, hints()) }.also { DebugHooks.sound(service, it) })
     }
 
     /** Words this owner is likely to say. They only go to the recogniser on this phone. */
