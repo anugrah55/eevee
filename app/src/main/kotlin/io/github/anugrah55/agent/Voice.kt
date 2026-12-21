@@ -96,6 +96,7 @@ class Voice(private val service: AgentService) {
 
     /** Picks an installed language, preferring the phone's region, for example Indian English. */
     fun chooseLanguage() {
+        DebugHooks.log("offline speech available=$onDevice")
         if (!onDevice) return
         val r = SpeechRecognizer.createOnDeviceSpeechRecognizer(service)
         r.checkRecognitionSupport(request(), service.mainExecutor, object : RecognitionSupportCallback {
