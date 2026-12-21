@@ -19,8 +19,12 @@ object Notices {
         val stop = PendingIntent.getBroadcast(context, 0, Intent(context, StopReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)
         manager.notify(
             ID,
-            Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_eyes_small).setContentTitle("Eevee is working")
+            Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_eyes_small).setContentTitle("Eevee is working. Tap to stop")
                 .setContentText(task.take(80)).setOngoing(true).setColor(context.getColor(R.color.ink))
+                // Folded notifications hide their buttons, so the whole notification is a stop button too.
+                .setContentIntent(stop)
+                // Android 16 and later keep it on top and in the status bar when this is asked for.
+                .addExtras(android.os.Bundle().apply { putBoolean("android.requestPromotedOngoing", true) })
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .addAction(Notification.Action.Builder(null, "Stop", stop).build()).build(),
         )
