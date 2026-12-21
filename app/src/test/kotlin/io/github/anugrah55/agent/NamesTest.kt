@@ -82,6 +82,20 @@ class NamesTest {
         assertEquals("43.6", Facts.gigabytes(43_560_000_000))
     }
 
+    @Test fun `everyday commands need no model`() {
+        fun act(t: String) = LocalPlanner.plan(t)?.acts?.singleOrNull()
+        assertEquals(Act.Torch(true), act("Turn on the torch"))
+        assertEquals(Act.Torch(false), act("flashlight off please"))
+        assertEquals(Act.Volume(30), act("Set the volume to 30%"))
+        assertEquals(Act.Louder(false), act("Turn the volume down"))
+        assertEquals(Act.Louder(true), act("turn up the volume"))
+        assertEquals(Act.Volume(0), act("mute the music"))
+        assertEquals(Act.Screenshot, act("Take a screenshot"))
+        assertEquals(Act.Media("pause"), act("pause the music"))
+        assertEquals(Act.Media("next"), act("skip this song"))
+        assertNull(LocalPlanner.plan("take a screenshot and send it to Mum"))
+    }
+
     @Test fun `questions are told apart from requests`() {
         for (q in listOf("Which Wi-Fi network am I connected to?", "Is Bluetooth on?", "How much battery do I have left?", "What's the weather in Delhi today?")) assertTrue(q, LocalPlanner.asks(q))
         for (r in listOf("Can you turn on Wi-Fi?", "Is Wi-Fi off? Then turn it on", "Turn on Bluetooth", "Do not disturb on", "Open YouTube")) assertFalse(r, LocalPlanner.asks(r))

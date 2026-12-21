@@ -13,6 +13,18 @@ sealed interface Act {
     data class TypeText(val id: Int, val text: String) : Act
     data class Submit(val id: Int) : Act
 
+    data class Torch(val on: Boolean) : Act
+
+    /** Media volume, 0 to 100. */
+    data class Volume(val percent: Int) : Act
+
+    /** Moves the media volume a step of about a sixth, up or down. */
+    data class Louder(val up: Boolean) : Act
+    data object Screenshot : Act
+
+    /** `play`, `pause`, `next` or `previous`, for whichever app is playing. */
+    data class Media(val what: String) : Act
+
     /** Presses the keys of an on-screen keypad, one tap each. */
     data class Keys(val text: String) : Act
     data class SetValue(val id: Int, val percent: Int) : Act
@@ -65,6 +77,10 @@ sealed interface Act {
                 "tap_xy" -> xy(int("x"), int("y"))
                 "long_press" -> if (id != null || label != null) LongPress(id ?: 0, label.orEmpty()) else null
                 "type" -> if (id != null && json.opt("text") is String) TypeText(id, json.getString("text")) else null
+                "torch", "flashlight" -> (json.opt("on") as? Boolean)?.let(::Torch)
+                "volume" -> int("value", "percent")?.takeIf { it in 0..100 }?.let(::Volume)
+                "screenshot" -> Screenshot
+                "media" -> str("what", "do")?.lowercase()?.takeIf { it in setOf("play", "pause", "next", "previous") }?.let(::Media)
                 "keys", "press" -> str("text", "keys")?.let(::Keys)
                 "submit" -> id?.let(::Submit)
                 "set", "set_value" -> int("value", "percent").let { v -> if (id != null && v != null && v in 0..100) SetValue(id, v) else null }

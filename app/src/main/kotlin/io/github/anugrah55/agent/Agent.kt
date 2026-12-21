@@ -510,7 +510,7 @@ class Agent(
     }
 
     private fun changesSetting(act: Act, screen: Screen): Boolean {
-        if (act is Act.SetValue) return true
+        if (act is Act.SetValue || act is Act.Torch || act is Act.Volume || act is Act.Louder) return true
         val e = (act as? Act.Tap)?.let { screen.find(it.id) } ?: return false
         return e.role in setOf("switch", "checkbox", "radio") || e.checkable && (screen.pkg.endsWith(".settings") || screen.pkg == "com.samsung.android.lool" || screen.pkg == "com.android.systemui")
     }

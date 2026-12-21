@@ -21,6 +21,7 @@ class AgentService : AccessibilityService() {
     val eyes by lazy { Eyes(this) }
     val hands by lazy { Hands(this) }
     val shortcuts by lazy { Shortcuts(this) }
+    private val gadgets by lazy { Gadgets(this) }
     val quota by lazy { Quota({ store.plain("quota") }, { store.putPlain("quota", it) }) }
     val router by lazy { Router({ Catalog.merge(store.secret("providers")) }, quota, ChatClient(), log = DebugHooks::log) }
     val memory by lazy { Memory({ store.secret("tasks") }, { store.putSecret("tasks", it) }, { store.prefs.value.rememberTasks }) }
@@ -51,6 +52,11 @@ class AgentService : AccessibilityService() {
     /** Performs one action. Finishing, asking and highlighting belong to the run, not to the hands. */
     suspend fun perform(act: Act, live: LiveScreen): Outcome = when (act) {
         is Act.Tap -> hands.tap(live, act.id)
+        is Act.Torch -> gadgets.torch(act.on)
+        is Act.Volume -> gadgets.volume(act.percent)
+        is Act.Louder -> gadgets.step(act.up)
+        Act.Screenshot -> gadgets.screenshot()
+        is Act.Media -> gadgets.media(act.what)
         is Act.Keys -> Outcome(false, "there is no such keypad")
         is Act.TapXY -> hands.tapXY(live, act.x, act.y)
         is Act.LongPress -> hands.longPress(live, act.id)

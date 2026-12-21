@@ -50,7 +50,7 @@ object LocalPlanner {
     fun plan(task: String): Plan? {
         val t = tidy(task)
         // Two jobs in one sentence need thinking, apart from "open YouTube and search for x".
-        return goals(t) ?: messages(t) ?: search(t) ?: alarm(t) ?: timer(t) ?: settings(t) ?: call(t) ?: maps(t) ?: open(t) ?: global(t)
+        return goals(t) ?: gadget(t) ?: messages(t) ?: search(t) ?: alarm(t) ?: timer(t) ?: settings(t) ?: call(t) ?: maps(t) ?: open(t) ?: global(t)
     }
 
     private val plainWords = setOf("mode", "settings", "setting", "enable", "allow", "show", "turn", "with", "from", "when", "your", "this", "that", "always", "automatic", "smart", "phone", "screen", "display")
@@ -84,6 +84,20 @@ object LocalPlanner {
             if (app !in setOf("all", "app", "my", "the", "phone")) return Act.OpenSettings("notifications", app)
         }
         return pages.firstOrNull { it.length > 3 && Regex("""\b${Regex.escape(it)}\b""").containsMatchIn(t) }?.let { Act.OpenSettings(it) }
+    }
+
+    private fun gadget(t: String): Plan? {
+        fun one(act: Act) = Plan(listOf(act), complete = true)
+        r("""^(?:turn|switch) (on|off) (?:the |my )?(?:torch|flash ?light)$""").find(t)?.let { return one(Act.Torch(it.groupValues[1].equals("on", true))) }
+        r("""^(?:(?:turn|switch) )?(?:the |my )?(?:torch|flash ?light) (on|off)$""").find(t)?.let { return one(Act.Torch(it.groupValues[1].equals("on", true))) }
+        r("""^(?:(?:set|turn|change|put|make) )?(?:the |my )?(?:media |music )?volume (?:(?:up|down) )?(?:to |at )?(?:about |around )?(\d{1,3}) ?(?:%|percent)$""").find(t)?.let { m -> return m.groupValues[1].toInt().takeIf { it <= 100 }?.let { one(Act.Volume(it)) } }
+        r("""^(?:turn )?(?:the |my )?(?:volume (up|down)|(up|down) the volume)$""").find(t)?.let { return one(Act.Louder("up" in it.value.lowercase())) }
+        if (r("""^(?:mute|silence) (?:the |my )?(?:media|music|video|sound|volume)$""").matches(t)) return one(Act.Volume(0))
+        if (r("""^(?:take|grab|capture) (?:a |the )?screen ?shot(?: of (?:this|the screen|my screen|this page))?$""").matches(t)) return one(Act.Screenshot)
+        r("""^(pause|resume|next|previous|skip)(?: (?:the|this|my))?(?: (?:music|song|track|playback|video|podcast))?$""").find(t)?.let {
+            return one(Act.Media(when (val w = it.groupValues[1].lowercase()) { "resume" -> "play"; "skip" -> "next"; else -> w }))
+        }
+        return null
     }
 
     /** Names people use, with the page and the name Android gives them. */
