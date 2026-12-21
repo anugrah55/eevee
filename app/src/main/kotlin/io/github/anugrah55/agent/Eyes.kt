@@ -25,7 +25,13 @@ class Eyes(private val service: AccessibilityService) {
         val size = if (bounds.isEmpty) Box(0, 0, metrics.widthPixels, metrics.heightPixels)
         else Box(bounds.left, bounds.top, bounds.right, bounds.bottom)
 
-        val windows = service.windows.sortedByDescending { it.layer }
+        var windows = service.windows.sortedByDescending { it.layer }
+        if (windows.none { it.type == AccessibilityWindowInfo.TYPE_APPLICATION || it.type == AccessibilityWindowInfo.TYPE_SYSTEM }) {
+            // Android keeps an empty answer from while the service was starting. Asking afresh clears it.
+            if (Build.VERSION.SDK_INT >= 33) service.clearCache() else service.serviceInfo = service.serviceInfo
+            windows = service.windows.sortedByDescending { it.layer }
+            DebugHooks.log("no windows were listed, now ${windows.size}")
+        }
         val keyboard = windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
         val roots = windows.filter { usable(it, size) }.mapNotNull { w -> root(w)?.let { w to it } }
             .filter { (_, root) -> root.packageName?.toString() != service.packageName }

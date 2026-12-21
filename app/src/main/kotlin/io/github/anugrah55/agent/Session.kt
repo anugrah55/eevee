@@ -20,6 +20,7 @@ sealed interface Ui {
     data class Confirm(val gated: Gated) : Ui
     data class Offer(val text: String, val button: String) : Ui
     data class Question(val text: String) : Ui
+    data class Pick(val text: String, val options: List<String>) : Ui
     data class Pointing(val box: Box, val note: String) : Ui
     data class Result(val ok: Boolean, val text: String) : Ui
 }
@@ -151,6 +152,10 @@ class Session(private val service: AgentService) : Owner {
     override suspend fun offer(text: String, button: String): Boolean = wait<Boolean>(Ui.Offer(text, button), text, ::decide) == true
 
     override suspend fun ask(question: String): String? = wait(Ui.Question(question), question) { answer(it) }
+
+    override suspend fun choose(question: String, options: List<String>): Int? = wait(Ui.Pick(question, options), "$question ${options.joinToString(", or ")}?") { heard ->
+        options.indices.filter { i -> Match.score(heard, options[i]) > 0 || heard.filter(Char::isDigit).let { it.isNotEmpty() && options[i].endsWith(it) } }.singleOrNull()?.let(::answer)
+    }
 
     override suspend fun highlight(element: Element, note: String) { _ui.value = Ui.Pointing(element.box, note) }
 

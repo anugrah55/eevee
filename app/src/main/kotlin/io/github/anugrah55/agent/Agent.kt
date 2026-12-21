@@ -35,6 +35,9 @@ interface Owner {
 
     /** Null when the owner closes the question. */
     suspend fun ask(question: String): String?
+
+    /** The place of the chosen option, or null when the owner closes the question. */
+    suspend fun choose(question: String, options: List<String>): Int?
     suspend fun highlight(element: Element, note: String)
 }
 
@@ -120,8 +123,21 @@ class Agent(
                 else -> if (steps.last().result.startsWith(FAILED)) return null else last = steps.last().result
             }
             if (act is Act.WhatsApp) return sendMessage()
+            if (!appeared(act)) {
+                note = "The phone accepted this, but the screen does not show the result. An offer or a dialog may be covering it. Close that, then check, and repeat the step if needed."
+                return null
+            }
         }
         return if (plan.complete && !last.contains("not confirmed") && !last.contains("Set its date")) RunResult(true, last.sentence(), steps, source = "local") else null
+    }
+
+    /** Opening something is not the same as seeing it, because an offer or a dialog can be in the way. */
+    private suspend fun appeared(act: Act): Boolean {
+        repeat(16) {
+            if (shows(act, device.look())) return true
+            delay(150)
+        }
+        return false
     }
 
     /** The chat is open with the message filled in, so only the send button is left. */
@@ -278,7 +294,16 @@ class Agent(
         val before = device.changes
         val at = timing.now()
         timing.touched()
-        val outcome = device.perform(act)
+        var outcome = device.perform(act)
+        outcome.choice?.let { c ->
+            val from = timing.now()
+            val picked = owner.choose(c.question, c.options)
+            timing.waited += timing.now() - from
+            if (picked == null) { outcome = Outcome(false, "the owner did not choose. Stop here"); return@let }
+            c.pick(picked)
+            owner.working(what, thinking = false)
+            outcome = device.perform(act)
+        }
         val acted = timing.now()
         device.settle(act, before)
         timing.action(what, at, acted - at, timing.now() - acted)
@@ -305,6 +330,19 @@ class Agent(
         private const val FAILED = "FAILED: "
 
         private fun String.sentence() = trim().replaceFirstChar(Char::uppercase).let { if (it.isEmpty() || it.last() in ".!?…”\"") it else "$it." }
+
+        /** Whether [screen] is what [act] was meant to bring up. True for actions that report on themselves. */
+        fun shows(act: Act, screen: Screen): Boolean {
+            fun plain(s: String) = s.lowercase().filter(Char::isLetterOrDigit)
+            fun written(q: String) = plain(q).let { want -> screen.elements.any { want in plain(it.label + it.value) } }
+            return when (act) {
+                is Act.Search -> written(act.query)
+                is Act.Maps -> written(act.query)
+                is Act.OpenSettings -> "settings" in screen.pkg && screen.elements.size > 1
+                is Act.OpenApp -> screen.elements.size > 1 && (Match.score(act.name, screen.appName) > 0 || "launcher" !in screen.pkg)
+                else -> true
+            }
+        }
 
         /** Finds the same control on a newer reading of the screen. Null when it is gone. */
         fun follow(act: Act, from: Screen, to: Screen): Act? {

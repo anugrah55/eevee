@@ -10,6 +10,7 @@
                 <action android:name="eevee.LOOK" />
                 <action android:name="eevee.ACT" />
                 <action android:name="eevee.RAW" />
+                <action android:name="eevee.CACHE" />
                 <action android:name="eevee.KEY" />
                 <action android:name="eevee.RUN" />
                 <action android:name="eevee.UI" />

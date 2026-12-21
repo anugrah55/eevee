@@ -186,6 +186,23 @@ fun WishesPage() {
         Field(text, { text = it.take(1200); saved = false }, "For example: Use WhatsApp for messages. Mom is saved as Mummy.", lines = 6)
         Action(if (saved) "Saved" else "Save", { store.putSecret(Session.INSTRUCTIONS, text.trim()); saved = true }, enabled = !saved)
     }
+    PeopleCard()
+}
+
+/** The people chosen when two contacts share a name. */
+@Composable
+fun PeopleCard() {
+    val store = LocalContext.current.store
+    var json by remember { mutableStateOf(runCatching { org.json.JSONObject(store.secret(People.PICKS)) }.getOrDefault(org.json.JSONObject())) }
+    if (json.length() == 0) return
+    Card {
+        Text("People you picked", style = Type.Heading, color = MaterialTheme.colorScheme.onSurface)
+        json.keys().asSequence().toList().forEach { who ->
+            Line(who.replaceFirstChar(Char::uppercase), "Number ending ${json.getString(who).takeLast(2)}") {
+                Action("Forget", { json = org.json.JSONObject(json.toString()).apply { remove(who) }; store.putSecret(People.PICKS, json.toString()) }, weight = Weight.Danger)
+            }
+        }
+    }
 }
 
 @Composable

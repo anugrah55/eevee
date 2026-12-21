@@ -5,7 +5,11 @@ cd "$(dirname "$0")/.."
 export JAVA_HOME=${JAVA_HOME_21:-/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home}
 [ "$1" = "--no-build" ] || ./gradlew :app:assembleDebug -q
 SVC=io.github.anugrah55.agent/io.github.anugrah55.agent.AgentService
-adb install -r --user 0 app/build/outputs/apk/debug/app-debug.apk | tail -1
+for try in 1 2; do
+  # The USB link drops now and then, and a dropped install would otherwise wait for ever.
+  timeout 40 adb install -r --user 0 app/build/outputs/apk/debug/app-debug.apk | tail -1 && break
+  timeout 20 adb wait-for-device
+done
 OTHERS=$(adb shell settings get secure enabled_accessibility_services | tr -d '\r' | tr ':' '\n' | grep -v -e "^$SVC$" -e '^null$' -e '^$' | paste -sd: - || true)
 # Off and on again, so Android binds the new build.
 adb shell settings put secure enabled_accessibility_services "'${OTHERS}'"

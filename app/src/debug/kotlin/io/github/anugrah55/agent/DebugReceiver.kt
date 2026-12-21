@@ -17,6 +17,7 @@ private class TestOwner(private val session: Session) : Owner {
     override suspend fun confirm(gated: Gated): Boolean { gates += gated; return false }
     override suspend fun offer(text: String, button: String) = true
     override suspend fun ask(question: String): String? { this.question = question; return null }
+    override suspend fun choose(question: String, options: List<String>): Int? { this.question = "$question $options"; return 0 }
     override suspend fun highlight(element: Element, note: String) { pointed = "${element.role} \"${element.label}\" ${if (element.checkable) (if (element.checked) "on" else "off") else ""}"; session.highlight(element, note) }
 }
 
@@ -42,6 +43,12 @@ class DebugReceiver : BroadcastReceiver() {
         val service = AgentService.live.value ?: return Unit.also { Log.e("EeveeAct", "service is off") }
         when (intent.action) {
             "eevee.LOOK" -> DebugHooks.dump(service)
+            "eevee.CACHE" -> {
+                val before = service.windows.size
+                val root = service.rootInActiveWindow?.packageName
+                val cleared = if (android.os.Build.VERSION.SDK_INT >= 33) service.clearCache() else false
+                Log.i("EeveeAct", "windows=$before root=$root cleared=$cleared after=${service.windows.size} root=${service.rootInActiveWindow?.packageName} events=${service.eventCount}")
+            }
             "eevee.RAW" -> service.windows.forEach { w ->
                 fun walk(n: android.view.accessibility.AccessibilityNodeInfo, depth: Int) {
                     val r = android.graphics.Rect().also(n::getBoundsInScreen)

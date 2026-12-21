@@ -13,7 +13,10 @@ import kotlin.coroutines.resume
 import kotlin.math.abs
 
 /** What came of an action. [note] is written for the model, so it can recover. */
-data class Outcome(val ok: Boolean, val note: String = "", val verified: Boolean = false)
+data class Outcome(val ok: Boolean, val note: String = "", val verified: Boolean = false, val choice: Choice? = null)
+
+/** Something only the owner can settle, such as which of two contacts is meant. It never goes to a provider. */
+class Choice(val question: String, val options: List<String>, val pick: (Int) -> Unit)
 
 /** Performs single actions on the screen and checks that each one had an effect. */
 class Hands(private val service: AgentService) {

@@ -219,6 +219,11 @@ class Overlay(private val service: AgentService) : LifecycleOwner, SavedStateReg
                     Buttons { Delayed(now.button, 400) { service.session.answer(true) }; Action("No", { service.session.answer(false) }, weight = Weight.Quiet) }
                 }
                 is Ui.Question -> Sheet { Head(Mood.Waiting, now.text); Entry("Your answer", "Reply") { service.session.answer(it) }; Buttons { Action("Stop", { service.session.stop() }, weight = Weight.Quiet) } }
+                is Ui.Pick -> Sheet {
+                    Head(Mood.Waiting, now.text)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { now.options.forEachIndexed { i, o -> Delayed(o, 400, Modifier.fillMaxWidth()) { service.session.answer(i) } } }
+                    Buttons { Action("Stop", { service.session.stop() }, weight = Weight.Quiet) }
+                }
                 is Ui.Pointing -> Sheet { Head(Mood.Idle, now.note); Buttons { Action("Got it", { service.session.dismiss() }) } }
                 is Ui.Result -> Sheet {
                     Head(Mood.Idle, now.text)
@@ -275,10 +280,10 @@ class Overlay(private val service: AgentService) : LifecycleOwner, SavedStateReg
 
     /** Ignores touches for a moment, so a stray one cannot approve something just as it appears. */
     @Composable
-    private fun Delayed(text: String, ms: Long, onClick: () -> Unit) {
+    private fun Delayed(text: String, ms: Long, modifier: Modifier = Modifier, onClick: () -> Unit) {
         var ready by remember(text) { mutableStateOf(false) }
         LaunchedEffect(text) { delay(ms); ready = true }
-        Action(text, onClick, enabled = ready)
+        Action(text, onClick, modifier, enabled = ready)
     }
 
     @Composable

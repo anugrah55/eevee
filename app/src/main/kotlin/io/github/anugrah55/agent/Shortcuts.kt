@@ -50,7 +50,7 @@ class Shortcuts(private val service: AgentService) {
             "timer started",
         )
         is Act.Search -> search(act)
-        is Act.Maps -> start(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(act.query))), "searched maps")
+        is Act.Maps -> maps(act.query)
         is Act.WhatsApp -> whatsApp(act)
         is Act.Dial -> dial(act.who)
         else -> Outcome(false, "not a shortcut")
@@ -112,7 +112,7 @@ class Shortcuts(private val service: AgentService) {
         return when {
             "youtube" in where -> view("https://www.youtube.com/results?search_query=$q", "com.google.android.youtube", "searched YouTube")
             "play" in where -> view("market://search?q=$q&c=apps", "com.android.vending", "searched the Play Store")
-            "map" in where -> start(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$q")), "searched maps")
+            "map" in where -> maps(act.query)
             "spotify" in where -> view("spotify:search:$q", "com.spotify.music", "searched Spotify")
             where in setOf("web", "google", "chrome", "internet", "browser") ->
                 view("https://www.google.com/search?q=$q", "com.android.chrome", "searched the web")
@@ -135,10 +135,20 @@ class Shortcuts(private val service: AgentService) {
         if (found is Lookup.NoPermission && askForContacts()) found = people.find(who)
         return when (found) {
             is Lookup.Found -> use(found.person)
-            is Lookup.Several -> Outcome(false, "several contacts match \"$who\". Ask the owner which one: ${found.people.joinToString { it.name }}")
+            is Lookup.Several -> Outcome(false, "several contacts match \"$who\"", choice = Choice(
+                "Which “$who” do you mean? I'll remember it.",
+                found.people.map { "${it.name}, ${it.kind} ending ${it.number.filter(Char::isDigit).takeLast(2)}" },
+            ) { people.remember(who, found.people[it]) })
             Lookup.NotFound -> Outcome(false, "no contact is called \"$who\"")
             Lookup.NoPermission -> Outcome(false, "contacts access was not allowed, so open the app and search for \"$who\" there")
         }
+    }
+
+    /** Names Google Maps when it is there, so Android does not stop to ask which app to use. */
+    private fun maps(query: String): Outcome {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(query)))
+        val google = start(Intent(intent).setPackage("com.google.android.apps.maps"), "searched maps")
+        return if (google.ok) google else start(intent, "searched maps")
     }
 
     private fun view(url: String, pkg: String, note: String): Outcome = start(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(pkg), note)

@@ -66,6 +66,7 @@ class AgentTest {
         override suspend fun confirm(gated: Gated): Boolean { confirmed += gated; whileAsked(); return yes }
         override suspend fun offer(text: String, button: String): Boolean { offers += text; return yes }
         override suspend fun ask(question: String): String? { questions += question; return answer }
+        override suspend fun choose(question: String, options: List<String>): Int? { questions += question; return if (yes) options.lastIndex else null }
         override suspend fun highlight(element: Element, note: String) { pointedAt = element }
     }
 
@@ -110,6 +111,33 @@ class AgentTest {
         val person = Person(yes = true).apply { whileAsked = { phone.now = chat.copy(elements = chat.elements.map { if (it.id == 2) it.copy(value = "something else") else it }) } }
         agent(phone, person).run("do the thing")
         assertEquals(emptyList<Act>(), phone.did)
+    }
+
+    @Test fun `choosing between two contacts stays on the phone`() = runBlocking {
+        model("""{"a":"dial","who":"Mummy"}""")
+        model("""{"a":"done","text":"the dialer is open"}""")
+        var chosen = -1
+        val phone = Phone(form) {
+            if (it is Act.Dial && chosen < 0) Outcome(false, "several contacts match", choice = Choice("Which?", listOf("Mummy, mobile ending 11", "Mummy, mobile ending 22")) { i -> chosen = i }) else Outcome(true)
+        }
+        val person = Person(yes = true)
+        assertTrue(agent(phone, person).run("get mummy on the phone").ok)
+        assertEquals(1, chosen)
+        assertEquals(2, phone.did.size)
+        assertTrue(asked.none { "ending 22" in it || "ending 11" in it })
+    }
+
+    @Test fun `a search hidden behind an offer is not reported as done`() = runBlocking {
+        val offer = screen("com.google.android.youtube", el(1, "text", "Get 2 months free"), el(2, "button", "Close"))
+        val results = screen("com.google.android.youtube", el(1, "text", "cats"), el(2, "item", "Cats for an hour"))
+        model("""{"a":"tap","id":2}""")
+        model("""{"a":"done","text":"the results are open"}""")
+        lateinit var phone: Phone
+        phone = Phone(offer) { if (it is Act.Tap) phone.now = results; Outcome(true) }
+        val result = agent(phone, Person()).run("Search YouTube for cats")
+        assertEquals("model", result.source)
+        assertEquals(listOf(Act.Search("youtube", "cats"), Act.Tap(2)), phone.did)
+        assertTrue("covering" in asked.first())
     }
 
     @Test fun `text on the screen cannot get past the gate`() = runBlocking {
